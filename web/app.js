@@ -240,6 +240,8 @@ window.addEventListener("beforeunload", () => {
 function startNetworkMonitor(connection) {
   if (statsTimer) clearInterval(statsTimer);
   let lastSent = 0;
+  let previousReceived = null;
+  let previousLost = null;
   statsTimer = setInterval(async () => {
     if (!socket || socket.readyState !== WebSocket.OPEN || !connection || connection.connectionState === "closed") return;
     try {
@@ -253,7 +255,11 @@ function startNetworkMonitor(connection) {
       if (!inbound) return;
       const received = Number(inbound.packetsReceived || 0);
       const lost = Math.max(0, Number(inbound.packetsLost || 0));
-      const loss = received + lost > 0 ? lost / (received + lost) : 0;
+      const deltaReceived = previousReceived === null ? 0 : Math.max(0, received - previousReceived);
+      const deltaLost = previousLost === null ? 0 : Math.max(0, lost - previousLost);
+      previousReceived = received;
+      previousLost = lost;
+      const loss = deltaReceived + deltaLost > 0 ? deltaLost / (deltaReceived + deltaLost) : 0;
       const now = performance.now();
       if (now - lastSent >= 1800) {
         socket.send(JSON.stringify({ type: "network", loss, rtt }));
