@@ -132,6 +132,7 @@ func runSignaling(cfg Config, room *Room) error {
 		var msg struct {
 			Type      string                   `json:"type"`
 			Action    string                   `json:"action"`
+			Key       string                   `json:"key"`
 			X         float64                  `json:"x"`
 			Y         float64                  `json:"y"`
 			SDP       string                   `json:"sdp"`
@@ -141,7 +142,9 @@ func runSignaling(cfg Config, room *Room) error {
 
 		switch msg.Type {
 		case "input":
-			if err := handleRemoteInput(msg.Action, msg.X, msg.Y); err != nil { log.Printf("Remote input error: %v", err) }
+			if strings.HasPrefix(msg.Action, "key_") {
+				if err := handleRemoteKey(msg.Action, msg.Key); err != nil { log.Printf("Remote key error: %v", err) }
+			} else if err := handleRemoteInput(msg.Action, msg.X, msg.Y); err != nil { log.Printf("Remote input error: %v", err) }
 		case "viewer-ready":
 			// A newly joined viewer always gets a fresh peer and capture process.
 			// This also recovers after DXGI/FFmpeg exits while a previous peer is stale.
