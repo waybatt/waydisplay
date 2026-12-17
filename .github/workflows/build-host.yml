@@ -36,8 +36,10 @@ jobs:
           $ffmpeg = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Filter ffmpeg.exe -Recurse | Select-Object -First 1
           if (-not $ffmpeg) { throw "ffmpeg.exe not found in downloaded build" }
           Copy-Item $ffmpeg.FullName "host\ffmpeg.exe"
-          & "host\ffmpeg.exe" -filters 2>&1 | Select-String "ddagrab" -ErrorAction Stop
-          & "host\ffmpeg.exe" -encoders 2>&1 | Select-String "h264_nvenc" -ErrorAction Stop
+          $filters = (& "host\ffmpeg.exe" -filters 2>&1 | Out-String)
+          if ($filters -notmatch "\bddagrab\b") { throw "Downloaded FFmpeg does not include ddagrab" }
+          $encoders = (& "host\ffmpeg.exe" -encoders 2>&1 | Out-String)
+          if ($encoders -notmatch "\bh264_nvenc\b") { throw "Downloaded FFmpeg does not include h264_nvenc" }
       - name: Upload Windows host bundle
         uses: actions/upload-artifact@v4
         with:
