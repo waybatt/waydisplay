@@ -6,7 +6,11 @@ const viewer = $("#viewer");
 const video = $("#remote-video");
 let socket;
 let peer;
+let gamepadChannel;
 let active = false;
+let gamepadFrame = 0;
+let lastGamepadSend = 0;
+let lastGamepadPayload = "";
 
 function showError(text) { message.textContent = text; }
 function signal(data) {
@@ -52,9 +56,17 @@ async function connect(room, token) {
     try {
       if (packet.type === "offer") {
         peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+        // Gamepad input travels directly over an unreliable, unordered WebRTC data channel.
+        gamepadChannel = peer.createDataChannel("waydisplay-gamepad", {
+          ordered: false,
+          maxRetransmits: 0
+        });
+        gamepadChannel.addEventListener("open", startGamepadPolling);
+        gamepadChannel.addEventListener("close", stopGamepadPolling);
         peer.ontrack = ({ streams }) => { video.srcObject = streams[0]; $("#connection-state").textContent = "Bağlandı"; };
         peer.onconnectionstatechange = () => {
           $("#connection-state").textContent = peer.connectionState === "connected" ? "Bağlandı" : peer.connectionState;
+          if (peer.connectionState === "failed" || peer.connectionState === "closed") stopGamepadPolling();
         };
         await peer.setRemoteDescription(packet);
         const answer = await peer.createAnswer();
@@ -72,17 +84,67 @@ async function connect(room, token) {
       }
     } catch (error) { $("#connection-state").textContent = "Bağlantı hatası"; console.error(error); }
   });
-  socket.addEventListener("close", () => { $("#connection-state").textContent = "Sinyal bağlantısı kesildi"; });
+  socket.addEventListener("close", () => { stopGamepadPolling(); $("#connection-state").textContent = "Sinyal bağlantısı kesildi"; });
   socket.addEventListener("error", () => { showError("Sinyal sunucusuna ulaşılamadı."); });
+}
+
+function startGamepadPolling() {
+  stopGamepadPolling();
+  lastGamepadPayload = "";
+  const poll = (timestamp) => {
+    if (!active || !gamepadChannel || gamepadChannel.readyState !== "open") return;
+    if (timestamp - lastGamepadSend >= 16) {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = Array.from(pads).find((item) => item && item.connected);
+      if (pad) {
+        const state = {
+          type: "gamepad",
+          index: pad.index,
+          id: String(pad.id).slice(0, 120),
+          mapping: pad.mapping,
+          axes: Array.from(pad.axes).slice(0, 8).map((v) => clamp(v, -1, 1)),
+          buttons: Array.from(pad.buttons).slice(0, 32).map((b) => ({
+            pressed: !!b.pressed,
+            value: clamp(b.value, 0, 1)
+          }))
+        };
+        const payload = JSON.stringify(state);
+        if (payload !== lastGamepadPayload && gamepadChannel.bufferedAmount < 16384) {
+          gamepadChannel.send(payload);
+          lastGamepadPayload = payload;
+        }
+      } else if (lastGamepadPayload !== "disconnected" && gamepadChannel.bufferedAmount < 16384) {
+        gamepadChannel.send(JSON.stringify({ type: "gamepad", connected: false, axes: [], buttons: [] }));
+        lastGamepadPayload = "disconnected";
+      }
+      lastGamepadSend = timestamp;
+    }
+    gamepadFrame = requestAnimationFrame(poll);
+  };
+  gamepadFrame = requestAnimationFrame(poll);
+}
+
+function clamp(value, min, max) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : 0;
+}
+
+function stopGamepadPolling() {
+  if (gamepadFrame) cancelAnimationFrame(gamepadFrame);
+  gamepadFrame = 0;
+  if (gamepadChannel && gamepadChannel.readyState === "open") {
+    try { gamepadChannel.send(JSON.stringify({ type: "gamepad", connected: false, axes: [], buttons: [] })); } catch {}
+  }
 }
 
 function leave() {
   active = false;
+  stopGamepadPolling();
   if (peer) peer.close();
   if (socket) socket.close();
-  peer = null; socket = null; video.srcObject = null;
+  peer = null; socket = null; gamepadChannel = null; video.srcObject = null;
   viewer.classList.add("hidden");
   button.disabled = false;
 }
 $("#leave-button").addEventListener("click", leave);
-window.addEventListener("beforeunload", () => { if (socket) socket.close(); });
+window.addEventListener("beforeunload", () => { stopGamepadPolling(); if (socket) socket.close(); });
