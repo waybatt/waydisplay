@@ -52,7 +52,6 @@ async function connect(room, token) {
     try {
       if (packet.type === "offer") {
         peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
-        peer.onicecandidate = ({ candidate }) => { if (candidate) signal({ type: "candidate", candidate }); };
         peer.ontrack = ({ streams }) => { video.srcObject = streams[0]; $("#connection-state").textContent = "Bağlandı"; };
         peer.onconnectionstatechange = () => {
           $("#connection-state").textContent = peer.connectionState === "connected" ? "Bağlandı" : peer.connectionState;
@@ -60,6 +59,13 @@ async function connect(room, token) {
         await peer.setRemoteDescription(packet);
         const answer = await peer.createAnswer();
         await peer.setLocalDescription(answer);
+        if (peer.iceGatheringState !== "complete") {
+          await new Promise((resolve) => {
+            peer.addEventListener("icegatheringstatechange", () => {
+              if (peer.iceGatheringState === "complete") resolve();
+            });
+          });
+        }
         signal({ type: "answer", sdp: peer.localDescription.sdp });
       } else if (packet.type === "candidate" && peer) {
         await peer.addIceCandidate(packet.candidate);
