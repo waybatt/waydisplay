@@ -75,7 +75,7 @@ func loadConfig(path string) (Config, error) {
 	if cfg.FFmpegPath == "" { cfg.FFmpegPath = "ffmpeg" }
 	changed := false
 	if cfg.RoomID != "1a2b3c" { cfg.RoomID = "1a2b3c"; changed = true }
-	if cfg.PIN != "3c2b1a" { cfg.PIN = "3c2b1a"; changed = true }
+	if cfg.PIN != "072505" { cfg.PIN = "072505"; changed = true }
 	if cfg.HostToken == "" { v, err := randomHex(32); if err != nil { return Config{}, err }; cfg.HostToken = v; changed = true }
 	if changed || os.IsNotExist(readErr) { encoded, err := json.MarshalIndent(cfg, "", "  "); if err != nil { return Config{}, err }; if err := os.WriteFile(path, encoded, 0600); err != nil { return Config{}, fmt.Errorf("cannot save %s: %w", path, err) }; fmt.Printf("Sabit baglanti bilgileri %s dosyasina kaydedildi.\\n", path) }
 	return cfg, nil
