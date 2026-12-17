@@ -182,8 +182,8 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 	cmd := exec.Command(path,
 		"-hide_banner", "-loglevel", "error",
 		"-f", "gdigrab", "-framerate", "30", "-i", "desktop",
-		"-an", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8",
-		"-b:v", "2M", "-g", "30", "-f", "ivf", "pipe:1")
+		"-an", "-vf", "format=yuv420p", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8",
+		"-auto-alt-ref", "0", "-b:v", "2M", "-g", "30", "-f", "ivf", "pipe:1")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil { return nil, nil, err }
 	cmd.Stderr = os.Stderr
