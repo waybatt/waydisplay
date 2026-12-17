@@ -26,6 +26,13 @@
   <section id="viewer" class="viewer hidden" aria-label="Yayın">
     <span id="connection-state" class="sr-only" role="status">Bağlantı kuruluyor…</span>
     <video id="remote-video" autoplay playsinline></video>
+    <button id="gamepad-toggle" class="gamepad-toggle" type="button" aria-label="Kontrolcüyü aç" title="Kontrolcü">🎮</button>
+    <div id="gamepad-panel" class="gamepad-panel hidden" aria-label="Sanal kontrolcü">
+      <button id="gamepad-close" class="gamepad-close" type="button" aria-label="Kapat">×</button>
+      <div class="pad-side"><div class="dpad"><button data-pad="up">▲</button><div><button data-pad="left">◀</button><button data-pad="down">▼</button><button data-pad="right">▶</button></div></div></div>
+      <div class="pad-side face-buttons"><button data-pad="y">Y</button><div><button data-pad="x">X</button><button data-pad="b">B</button></div><button data-pad="a">A</button></div>
+      <div class="pad-hint">Sanal kontrolcü arayüzü</div>
+    </div>
   </section>
   <script type="module" src="/app.js"></script>
 </body>
