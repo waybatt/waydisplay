@@ -95,6 +95,7 @@ async function connect(room, token) {
   socket.addEventListener("close", () => { $("#connection-state").textContent = "Sinyal bağlantısı kesildi"; });
   socket.addEventListener("error", () => { showError("Sinyal sunucusuna ulaşılamadı."); });
   setupTouchControls();
+  setupGamepadInput();
 }
 
 function sendInput(action, x = 0, y = 0) {
@@ -229,3 +230,82 @@ function leave() {
   button.disabled = false;
 }
 window.addEventListener("beforeunload", () => { if (socket) socket.close(); });
+
+
+function setupGamepadInput() {
+  let lastSent = "";
+  let lastSendAt = 0;
+  let connectedIndex = null;
+  const buttonBits = [
+    0x1000, // A
+    0x2000, // B
+    0x4000, // X
+    0x8000, // Y
+    0x0100, // LB
+    0x0200, // RB
+    0,      // LT (analog)
+    0,      // RT (analog)
+    0x0020, // Back
+    0x0010, // Start
+    0x0040, // Left stick
+    0x0080, // Right stick
+    0x0001, // D-pad up
+    0x0002, // D-pad down
+    0x0004, // D-pad left
+    0x0008  // D-pad right
+  ];
+  const zeroState = { buttons: 0, lt: 0, rt: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
+  const sendState = (state, force = false) => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    const serialized = JSON.stringify(state);
+    const now = performance.now();
+    if (!force && (serialized === lastSent || now - lastSendAt < 30)) return;
+    socket.send(JSON.stringify({ type: "gamepad", ...state }));
+    lastSent = serialized;
+    lastSendAt = now;
+  };
+  const normalizedAxis = (value) => {
+    const v = Math.max(-1, Math.min(1, Number(value) || 0));
+    return Math.abs(v) < 0.08 ? 0 : Math.round(v * 32767);
+  };
+  window.addEventListener("gamepadconnected", (event) => {
+    connectedIndex = event.gamepad.index;
+    $("#connection-state").textContent = "Kontrolcü bağlandı";
+    lastSent = "";
+  });
+  window.addEventListener("gamepaddisconnected", (event) => {
+    if (connectedIndex === event.gamepad.index) {
+      connectedIndex = null;
+      sendState(zeroState, true);
+    }
+  });
+  const poll = () => {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let pad = connectedIndex == null ? null : pads[connectedIndex];
+    if (!pad) {
+      pad = Array.from(pads).find((item) => item && item.connected);
+      if (pad) connectedIndex = pad.index;
+    }
+    if (pad && pad.connected) {
+      let buttons = 0;
+      for (let i = 0; i < buttonBits.length; i++) {
+        if (buttonBits[i] && pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5)) buttons |= buttonBits[i];
+      }
+      const state = {
+        buttons,
+        lt: Math.round(Math.max(0, Math.min(1, pad.buttons[6]?.value || 0)) * 255),
+        rt: Math.round(Math.max(0, Math.min(1, pad.buttons[7]?.value || 0)) * 255),
+        lx: normalizedAxis(pad.axes[0]),
+        ly: normalizedAxis(-(pad.axes[1] || 0)),
+        rx: normalizedAxis(pad.axes[2]),
+        ry: normalizedAxis(-(pad.axes[3] || 0))
+      };
+      sendState(state);
+    }
+    requestAnimationFrame(poll);
+  };
+  if ("getGamepads" in navigator) requestAnimationFrame(poll);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) sendState(zeroState, true);
+  });
+}
