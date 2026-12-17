@@ -192,12 +192,28 @@ function setupTouchControls() {
   $("#gamepad-close").addEventListener("click", () => gamepadPanel.classList.add("hidden"));
   keyboardPanel.querySelectorAll("[data-key]").forEach((keyButton) => {
     const key = keyButton.dataset.key;
-    const down = (event) => { event.preventDefault(); keyButton.setPointerCapture?.(event.pointerId); sendKey("key_down", key); };
-    const up = (event) => { event.preventDefault(); sendKey("key_up", key); };
+    let pressed = false;
+    const down = (event) => {
+      event.preventDefault();
+      if (pressed) return;
+      pressed = true;
+      try { keyButton.setPointerCapture(event.pointerId); } catch {}
+      sendKey("key_down", key);
+      keyButton.classList.add("key-pressed");
+    };
+    const up = (event) => {
+      event.preventDefault();
+      if (!pressed) return;
+      pressed = false;
+      sendKey("key_up", key);
+      keyButton.classList.remove("key-pressed");
+    };
     keyButton.addEventListener("pointerdown", down);
     keyButton.addEventListener("pointerup", up);
     keyButton.addEventListener("pointercancel", up);
-    keyButton.addEventListener("lostpointercapture", () => sendKey("key_up", key));
+    keyButton.addEventListener("lostpointercapture", () => {
+      if (pressed) { pressed = false; sendKey("key_up", key); keyButton.classList.remove("key-pressed"); }
+    });
   });
 }
 
