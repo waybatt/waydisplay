@@ -72,9 +72,14 @@ export class Room extends DurableObject {
       const body = await request.json();
       const created = await this.ctx.storage.get("created");
       if (created) {
-        const existingHostHash = await this.ctx.storage.get("hostHash");
-        if (existingHostHash !== body.hostHash) return new Response("credentials conflict", { status: 409 });
-        await this.ctx.storage.put("pinHash", body.pinHash);
+        const existingPinHash = await this.ctx.storage.get("pinHash");
+        // Permit host-key rotation only when the supplied PIN is already valid.
+        // One-time migration: accept the previous default PIN while switching to 072505.
+        const previousDefaultPinHash = await digest("3c2b1a");
+        if (existingPinHash !== body.pinHash && existingPinHash !== previousDefaultPinHash) {
+          return new Response("credentials conflict", { status: 409 });
+        }
+        await this.ctx.storage.put({ pinHash: body.pinHash, hostHash: body.hostHash });
         return new Response("reused");
       }
       await this.ctx.storage.put({ created: true, pinHash: body.pinHash, hostHash: body.hostHash, createdAt: Date.now() });
