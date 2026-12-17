@@ -1,0 +1,32 @@
+name: Build Windows host
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "host/**"
+      - ".github/workflows/build-host.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+      - name: Build host
+        working-directory: host
+        run: go build -trimpath -ldflags="-s -w" -o waydisplay-host.exe .
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: waydisplay-host-windows
+          path: host/waydisplay-host.exe
+          if-no-files-found: error
