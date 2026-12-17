@@ -186,9 +186,13 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	displays, err := screencapture.Displays(ctx)
-	if err != nil || len(displays) == 0 {
+	if err != nil {
 		cancel()
 		return nil, nil, fmt.Errorf("ekranlar listelenemedi: %w", err)
+	}
+	if len(displays) == 0 {
+		cancel()
+		return nil, nil, fmt.Errorf("sistemde yakalanabilir ekran bulunamadi")
 	}
 	var display = displays[0]
 	for _, candidate := range displays {
@@ -255,6 +259,8 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 		for {
 			select {
 			case <-ctx.Done():
+				_ = stdin.Close()
+				if cmd.Process != nil { _ = cmd.Process.Kill() }
 				done <- <-readerDone
 				return
 			case <-ticker.C:
