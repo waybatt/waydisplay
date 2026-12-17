@@ -131,12 +131,17 @@ func runSignaling(cfg Config, room *Room) error {
 		}
 		var msg struct {
 			Type      string                   `json:"type"`
+			Action    string                   `json:"action"`
+			X         float64                  `json:"x"`
+			Y         float64                  `json:"y"`
 			SDP       string                   `json:"sdp"`
 			Candidate *webrtc.ICECandidateInit `json:"candidate"`
 		}
 		if err := json.Unmarshal(payload, &msg); err != nil { continue }
 
 		switch msg.Type {
+		case "input":
+			if err := handleRemoteInput(msg.Action, msg.X, msg.Y); err != nil { log.Printf("Remote input error: %v", err) }
 		case "viewer-ready":
 			// A newly joined viewer always gets a fresh peer and capture process.
 			// This also recovers after DXGI/FFmpeg exits while a previous peer is stale.
