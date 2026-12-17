@@ -91,6 +91,44 @@ async function connect(room, token) {
   });
   socket.addEventListener("close", () => { $("#connection-state").textContent = "Sinyal bağlantısı kesildi"; });
   socket.addEventListener("error", () => { showError("Sinyal sunucusuna ulaşılamadı."); });
+  setupTouchControls();
+}
+
+function sendInput(action, x = 0, y = 0) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ type: "input", action, x, y }));
+}
+
+function setupTouchControls() {
+  let pointer = null;
+  let startX = 0, startY = 0, moved = false, longPress = false, longTimer;
+  const position = (event) => {
+    const rect = video.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    return [x, y];
+  };
+  video.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    event.preventDefault(); video.setPointerCapture(event.pointerId); pointer = event.pointerId;
+    startX = event.clientX; startY = event.clientY; moved = false; longPress = false;
+    const [x,y] = position(event); sendInput("move",x,y);
+    longTimer = setTimeout(() => { if (!moved) { longPress = true; sendInput("right_click",x,y); } }, 550);
+  });
+  video.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== pointer) return;
+    if (Math.hypot(event.clientX-startX,event.clientY-startY)>8) { moved = true; clearTimeout(longTimer); }
+    const [x,y] = position(event); sendInput("move",x,y);
+  });
+  const finish = (event) => {
+    if (event.pointerId !== pointer) return;
+    clearTimeout(longTimer);
+    if (!moved && !longPress) { const [x,y] = position(event); sendInput("click",x,y); }
+    pointer = null;
+  };
+  video.addEventListener("pointerup",finish); video.addEventListener("pointercancel",finish);
+  $("#gamepad-toggle").addEventListener("click", () => $("#gamepad-panel").classList.toggle("hidden"));
+  $("#gamepad-close").addEventListener("click", () => $("#gamepad-panel").classList.add("hidden"));
 }
 
 function leave() {
