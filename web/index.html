@@ -23,9 +23,9 @@
       <p id="message" class="message" role="status" aria-live="polite"></p>
     </section>
   </main>
-  <section id="viewer" class="viewer hidden" aria-label="Uzak ekran">
-    <header><span class="viewer-brand">waydisplay</span><span id="connection-state">Bağlantı kuruluyor…</span><button id="leave-button" class="leave">×</button></header>
-    <video id="remote-video" autoplay playsinline controls></video>
+  <section id="viewer" class="viewer hidden" aria-label="Yayın">
+    <span id="connection-state" class="sr-only" role="status">Bağlantı kuruluyor…</span>
+    <video id="remote-video" autoplay playsinline></video>
   </section>
   <script type="module" src="/app.js"></script>
 </body>
