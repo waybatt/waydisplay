@@ -65,9 +65,12 @@ async function connect(room, token) {
             if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 0;
           } catch {}
           video.srcObject = event.streams[0];
-          video.muted = true;
+          // Audio is enabled; browsers may require a user gesture before playback.
+          video.muted = false;
+          video.volume = 1;
           video.playsInline = true;
-          try { await video.play(); } catch (error) { console.warn("Video autoplay was blocked:", error); }
+          try { await video.play(); } catch (error) { console.warn("Playback needs a user gesture:", error); }
+          $("#connection-state").textContent = "Bağlandı";
           $("#connection-state").textContent = "Bağlandı";
         };
         peer.onconnectionstatechange = () => {
