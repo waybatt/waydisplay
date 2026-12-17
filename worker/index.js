@@ -31,7 +31,7 @@ export default {
       return json({ room_id: roomId, pin, host_token: hostToken });
     }
 
-    const joinMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{16})\/join$/);
+    const joinMatch = url.pathname.match(/^\/api\/rooms\/([a-f0-9]{6})\/join$/);
     if (joinMatch && request.method === "POST") {
       let body;
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
@@ -46,7 +46,7 @@ export default {
       return json(await response.json());
     }
 
-    const signalMatch = url.pathname.match(/^\/signal\/([a-f0-9]{16})$/);
+    const signalMatch = url.pathname.match(/^\/signal\/([a-f0-9]{6})$/);
     if (signalMatch) {
       const stub = env.ROOMS.get(env.ROOMS.idFromName(signalMatch[1]));
       const target = new URL("https://room.internal/socket");
