@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0d">
+  <meta name="description" content="Waydisplay — düşük gecikmeli uzaktan ekran aktarımı.">
+  <title>Waydisplay — Your screen, anywhere.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <main class="shell">
+    <nav class="topbar">
+      <a class="brand" href="/" aria-label="Waydisplay ana sayfa"><span class="brand-mark">W</span><span>waydisplay</span></a>
+      <span class="status"><i></i> PRIVATE CONNECTION</span>
+    </nav>
+    <section class="hero">
+      <div class="eyebrow"><span></span> REMOTE PLAY, REDEFINED</div>
+      <h1>Your screen.<br><em>Anywhere.</em></h1>
+      <p class="intro">Bilgisayarına güvenli şekilde bağlan. Düşük gecikme, net görüntü ve kontrol tamamen sende.</p>
+      <div class="panel">
+        <div class="panel-heading"><div><span class="step">01 / CONNECT</span><h2>Bir oturuma katıl</h2></div><span class="lock">⌑ &nbsp; END-TO-END READY</span></div>
+        <form id="join-form">
+          <label for="room">ROOM ID</label>
+          <input id="room" name="room" autocomplete="off" spellcheck="false" placeholder="a1b2c3d4e5f60718" maxlength="16" required>
+          <label for="pin">ACCESS PIN</label>
+          <input id="pin" name="pin" inputmode="numeric" autocomplete="one-time-code" placeholder="••••••" maxlength="6" pattern="[0-9]{6}" required>
+          <button id="join-button" type="submit"><span>Bağlan</span><b>↗</b></button>
+        </form>
+        <p id="message" class="message" role="status" aria-live="polite"></p>
+        <div class="divider"><span>OR</span></div>
+        <p class="host-note">Kendi bilgisayarını yayınlamak mı istiyorsun?</p>
+        <a class="download-link" href="https://github.com/waybatt/waydisplay/releases">Host uygulamasını edin <span>↗</span></a>
+      </div>
+      <div class="footnote"><span>01</span> LOW LATENCY <span class="dot">·</span> <span>02</span> PRIVATE ROOMS <span class="dot">·</span> <span>03</span> YOUR CONTROL</div>
+    </section>
+    <footer><span>© 2026 WAYDISPLAY</span><span>BUILT FOR THE MOMENT.</span></footer>
+  </main>
+  <section id="viewer" class="viewer hidden" aria-label="Uzak ekran">
+    <header><span class="brand"><span class="brand-mark">W</span> waydisplay</span><span id="connection-state">Bağlantı kuruluyor…</span><button id="leave-button" class="leave">Bağlantıyı kes ×</button></header>
+    <video id="remote-video" autoplay playsinline controls></video>
+  </section>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

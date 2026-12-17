@@ -1,0 +1,82 @@
+const $ = (selector) => document.querySelector(selector);
+const form = $("#join-form");
+const message = $("#message");
+const button = $("#join-button");
+const viewer = $("#viewer");
+const video = $("#remote-video");
+let socket;
+let peer;
+let active = false;
+
+function showError(text) { message.textContent = text; }
+function signal(data) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) throw new Error("Sinyal bağlantısı hazır değil.");
+  socket.send(JSON.stringify(data));
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (active) return;
+  const room = $("#room").value.trim().toLowerCase();
+  const pin = $("#pin").value.trim();
+  if (!/^[a-f0-9]{16}$/.test(room) || !/^\d{6}$/.test(pin)) {
+    showError("Room ID 16 karakter, PIN ise 6 rakam olmalı.");
+    return;
+  }
+  button.disabled = true;
+  showError("");
+  try {
+    const response = await fetch(`/api/rooms/${room}/join`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin })
+    });
+    if (!response.ok) throw new Error("Oda bulunamadı veya PIN hatalı.");
+    const { viewer_token } = await response.json();
+    await connect(room, viewer_token);
+  } catch (error) {
+    showError(error.message || "Bağlantı kurulamadı.");
+    button.disabled = false;
+  }
+});
+
+async function connect(room, token) {
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+  socket = new WebSocket(`${scheme}//${location.host}/signal/${room}?role=viewer&token=${encodeURIComponent(token)}`);
+  socket.addEventListener("open", () => {
+    active = true;
+    viewer.classList.remove("hidden");
+    $("#connection-state").textContent = "Host bekleniyor…";
+  });
+  socket.addEventListener("message", async ({ data }) => {
+    let packet;
+    try { packet = JSON.parse(data); } catch { return; }
+    try {
+      if (packet.type === "offer") {
+        peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+        peer.onicecandidate = ({ candidate }) => { if (candidate) signal({ type: "candidate", candidate }); };
+        peer.ontrack = ({ streams }) => { video.srcObject = streams[0]; $("#connection-state").textContent = "Bağlandı"; };
+        peer.onconnectionstatechange = () => {
+          $("#connection-state").textContent = peer.connectionState === "connected" ? "Bağlandı" : peer.connectionState;
+        };
+        await peer.setRemoteDescription(packet);
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        signal({ type: "answer", sdp: peer.localDescription.sdp });
+      } else if (packet.type === "candidate" && peer) {
+        await peer.addIceCandidate(packet.candidate);
+      }
+    } catch (error) { $("#connection-state").textContent = "Bağlantı hatası"; console.error(error); }
+  });
+  socket.addEventListener("close", () => { $("#connection-state").textContent = "Sinyal bağlantısı kesildi"; });
+  socket.addEventListener("error", () => { showError("Sinyal sunucusuna ulaşılamadı."); });
+}
+
+function leave() {
+  active = false;
+  if (peer) peer.close();
+  if (socket) socket.close();
+  peer = null; socket = null; video.srcObject = null;
+  viewer.classList.add("hidden");
+  button.disabled = false;
+}
+$("#leave-button").addEventListener("click", leave);
+window.addEventListener("beforeunload", () => { if (socket) socket.close(); });

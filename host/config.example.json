@@ -1,0 +1,4 @@
+{
+  "worker_url": "https://your-worker.your-subdomain.workers.dev",
+  "room_pin_display": true
+}
