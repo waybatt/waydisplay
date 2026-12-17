@@ -7,6 +7,7 @@ const video = $("#remote-video");
 let socket;
 let peer;
 let active = false;
+let statsTimer = null;
 
 function showError(text) { message.textContent = text; }
 function signal(data) {
@@ -76,6 +77,7 @@ async function connect(room, token) {
         peer.onconnectionstatechange = () => {
           $("#connection-state").textContent = peer.connectionState === "connected" ? "Bağlandı" : peer.connectionState;
         };
+        startNetworkMonitor(peer);
         await peer.setRemoteDescription(packet);
         const answer = await peer.createAnswer();
         await peer.setLocalDescription(answer);
@@ -223,13 +225,43 @@ function setupTouchControls() {
 
 function leave() {
   active = false;
+  if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
   if (peer) peer.close();
   if (socket) socket.close();
   peer = null; socket = null; video.srcObject = null;
   viewer.classList.add("hidden");
   button.disabled = false;
 }
-window.addEventListener("beforeunload", () => { if (socket) socket.close(); });
+window.addEventListener("beforeunload", () => {
+  if (statsTimer) clearInterval(statsTimer);
+  if (socket) socket.close();
+});
+
+function startNetworkMonitor(connection) {
+  if (statsTimer) clearInterval(statsTimer);
+  let lastSent = 0;
+  statsTimer = setInterval(async () => {
+    if (!socket || socket.readyState !== WebSocket.OPEN || !connection || connection.connectionState === "closed") return;
+    try {
+      const report = await connection.getStats();
+      let inbound = null;
+      let rtt = 0;
+      report.forEach((stat) => {
+        if (stat.type === "inbound-rtp" && stat.kind === "video" && !stat.isRemote) inbound = stat;
+        if (stat.type === "candidate-pair" && stat.state === "succeeded" && (stat.selected || stat.nominated)) rtt = Number(stat.currentRoundTripTime || 0);
+      });
+      if (!inbound) return;
+      const received = Number(inbound.packetsReceived || 0);
+      const lost = Math.max(0, Number(inbound.packetsLost || 0));
+      const loss = received + lost > 0 ? lost / (received + lost) : 0;
+      const now = performance.now();
+      if (now - lastSent >= 1800) {
+        socket.send(JSON.stringify({ type: "network", loss, rtt }));
+        lastSent = now;
+      }
+    } catch (error) { console.debug("Network stats unavailable:", error); }
+  }, 2000);
+}
 
 
 function setupGamepadInput() {
