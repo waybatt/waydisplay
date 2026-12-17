@@ -138,7 +138,18 @@ func runSignaling(cfg Config, room *Room) error {
 
 		switch msg.Type {
 		case "viewer-ready":
-			if peer != nil { continue }
+			// A newly joined viewer always gets a fresh peer and capture process.
+			// This also recovers after DXGI/FFmpeg exits while a previous peer is stale.
+			if peer != nil {
+				_ = peer.Close()
+				peer = nil
+			}
+			if ffmpeg != nil && ffmpeg.Process != nil {
+				_ = ffmpeg.Process.Kill()
+				_ = ffmpeg.Wait()
+				ffmpeg = nil
+			}
+			track = nil
 			peer, err = newH264PeerConnection()
 			if err != nil { return fmt.Errorf("WebRTC initialization failed: %w", err) }
 			track, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64002a"}, "screen", "waydisplay")
@@ -169,7 +180,8 @@ func runSignaling(cfg Config, room *Room) error {
 			if ffmpeg == nil {
 				ffmpeg, ffmpegDone, err = startScreenCapture(cfg.FFmpegPath, track)
 				if err != nil { return err }
-				go func() { if waitErr := <-ffmpegDone; waitErr != nil { log.Printf("Video pipeline stopped: %v", waitErr) } }()
+				done := ffmpegDone
+				go func() { if waitErr := <-done; waitErr != nil { log.Printf("Video pipeline stopped: %v", waitErr) } }()
 				log.Println("DXGI ekran yakalama baslatildi (60 FPS hedefi).")
 			}
 
