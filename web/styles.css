@@ -25,3 +25,18 @@
 .keyboard-row.bottom-row button{font-size:10px}
 .keyboard-row button.key-pressed{background:#666;transform:translateY(1px)}
 @media(max-width:520px){.keyboard-panel{padding-left:4px;padding-right:4px;gap:4px}.keyboard-row{gap:3px}.keyboard-row button{height:clamp(32px,6vh,44px);font-size:10px}.keyboard-row .wide-key{flex:1.45}.keyboard-row .space-key{flex:3.2}}
+
+
+/* Prevent mobile browsers from converting controller gestures into page gestures. */
+.viewer, .viewer video, #gamepad-panel, #gamepad-panel button {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#gamepad-panel [data-pad]:active,
+#gamepad-panel [data-pad].key-pressed {
+  background: #777;
+  transform: scale(.96);
+}
