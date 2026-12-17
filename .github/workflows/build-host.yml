@@ -49,6 +49,9 @@ jobs:
           if ($filters -notmatch "\bddagrab\b") { throw "Downloaded FFmpeg does not include ddagrab" }
           $encoders = (& "host\ffmpeg.exe" -encoders 2>&1 | Out-String)
           if ($encoders -notmatch "\bh264_nvenc\b") { throw "Downloaded FFmpeg does not include h264_nvenc" }
+          if ($encoders -notmatch "\blibopus\b") { throw "Downloaded FFmpeg does not include libopus" }
+          $demuxers = (& "host\ffmpeg.exe" -demuxers 2>&1 | Out-String)
+          if ($demuxers -notmatch "\bwasapi\b") { throw "Downloaded FFmpeg does not include WASAPI input support" }
       - name: Upload Windows host bundle
         uses: actions/upload-artifact@v4
         with:
