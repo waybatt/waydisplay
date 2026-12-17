@@ -42,12 +42,21 @@ func main() {
 	if err != nil {
 		log.Fatalf("room creation failed: %v", err)
 	}
-	fmt.Println("Waydisplay room is ready")
-	fmt.Printf("Room ID: %s\n", room.RoomID)
+	fmt.Println()
+	fmt.Println("========================================")
+	fmt.Println("             WAYDISPLAY HOST")
+	fmt.Println("========================================")
+	fmt.Println("Baglanti kodun:")
+	fmt.Printf("  %s\n", room.RoomID)
 	if cfg.RoomPINDisplay {
-		fmt.Printf("Access PIN: %s\n", room.PIN)
+		fmt.Println("Sifren:")
+		fmt.Printf("  %s\n", room.PIN)
 	}
-	fmt.Println("Waiting for a viewer. Press Ctrl+C to stop.")
+	fmt.Println("----------------------------------------")
+	fmt.Println("Bu pencereyi acik tut. Oturumu kapatmak")
+	fmt.Println("icin Ctrl+C tuslarina bas.")
+	fmt.Println("Not: Ekran aktarimi henuz etkin degil.")
+	fmt.Println("----------------------------------------")
 
 	if err := runSignaling(cfg.WorkerURL, room); err != nil {
 		log.Fatal(err)
@@ -57,7 +66,22 @@ func main() {
 func loadConfig(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return Config{}, fmt.Errorf("cannot read %s: %w (copy config.example.json to config.json)", path, err)
+		if !os.IsNotExist(err) {
+			return Config{}, fmt.Errorf("cannot read %s: %w", path, err)
+		}
+		cfg := Config{
+			WorkerURL:      "https://waydisplay.bayaryusufemre.workers.dev",
+			RoomPINDisplay: true,
+		}
+		data, marshalErr := json.MarshalIndent(cfg, "", "  ")
+		if marshalErr != nil {
+			return Config{}, marshalErr
+		}
+		if writeErr := os.WriteFile(path, data, 0600); writeErr != nil {
+			return Config{}, fmt.Errorf("cannot create %s: %w", path, writeErr)
+		}
+		fmt.Printf("Ilk ayarlar %s dosyasina kaydedildi.\n", path)
+		return cfg, nil
 	}
 	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
