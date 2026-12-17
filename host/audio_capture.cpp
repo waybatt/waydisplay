@@ -23,6 +23,7 @@ int main() {
     IMMDevice* device = nullptr;
     IAudioClient* client = nullptr;
     IAudioCaptureClient* capture = nullptr;
+    WAVEFORMATEXTENSIBLE format{};
 
     hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
                          __uuidof(IMMDeviceEnumerator), (void**)&enumerator);
@@ -32,7 +33,6 @@ int main() {
     hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&client);
     if (FAILED(hr)) { fail("WASAPI client activation failed", hr); goto cleanup; }
 
-    WAVEFORMATEXTENSIBLE format{};
     format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
     format.Format.nChannels = 2;
     format.Format.nSamplesPerSec = 48000;
