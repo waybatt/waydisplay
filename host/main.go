@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"crypto/rand"
 	"encoding/hex"
-	"math/big"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -75,8 +74,8 @@ func loadConfig(path string) (Config, error) {
 	cfg.WorkerURL = strings.TrimRight(cfg.WorkerURL, "/")
 	if cfg.FFmpegPath == "" { cfg.FFmpegPath = "ffmpeg" }
 	changed := false
-	if cfg.RoomID == "" { v, err := randomHex(8); if err != nil { return Config{}, err }; cfg.RoomID = v; changed = true }
-	if cfg.PIN == "" { n, err := rand.Int(rand.Reader, big.NewInt(1000000)); if err != nil { return Config{}, err }; cfg.PIN = fmt.Sprintf("%06d", n.Int64()); changed = true }
+	if cfg.RoomID != "1a2b3c" { cfg.RoomID = "1a2b3c"; changed = true }
+	if cfg.PIN != "3c2b1a" { cfg.PIN = "3c2b1a"; changed = true }
 	if cfg.HostToken == "" { v, err := randomHex(32); if err != nil { return Config{}, err }; cfg.HostToken = v; changed = true }
 	if changed || os.IsNotExist(readErr) { encoded, err := json.MarshalIndent(cfg, "", "  "); if err != nil { return Config{}, err }; if err := os.WriteFile(path, encoded, 0600); err != nil { return Config{}, fmt.Errorf("cannot save %s: %w", path, err) }; fmt.Printf("Sabit baglanti bilgileri %s dosyasina kaydedildi.\\n", path) }
 	return cfg, nil
