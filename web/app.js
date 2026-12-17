@@ -99,6 +99,11 @@ function sendInput(action, x = 0, y = 0) {
   socket.send(JSON.stringify({ type: "input", action, x, y }));
 }
 
+function sendKey(action, key) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ type: "input", action, key }));
+}
+
 function setupTouchControls() {
   let pointer = null;
   let startX = 0, startY = 0, moved = false, longPress = false, longTimer;
@@ -127,8 +132,52 @@ function setupTouchControls() {
     pointer = null;
   };
   video.addEventListener("pointerup",finish); video.addEventListener("pointercancel",finish);
-  $("#gamepad-toggle").addEventListener("click", () => $("#gamepad-panel").classList.toggle("hidden"));
-  $("#gamepad-close").addEventListener("click", () => $("#gamepad-panel").classList.add("hidden"));
+  const toolbar = $("#top-toolbar");
+  const handle = $("#toolbar-handle");
+  const gamepadPanel = $("#gamepad-panel");
+  const keyboardPanel = $("#keyboard-panel");
+  const setToolbar = (open) => {
+    toolbar.classList.toggle("hidden", !open);
+    handle.setAttribute("aria-expanded", String(open));
+  };
+  handle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setToolbar(toolbar.classList.contains("hidden"));
+  });
+  toolbar.addEventListener("click", (event) => event.stopPropagation());
+  gamepadPanel.addEventListener("click", (event) => event.stopPropagation());
+  keyboardPanel.addEventListener("click", (event) => event.stopPropagation());
+  document.addEventListener("pointerdown", (event) => {
+    if (!toolbar.classList.contains("hidden") && !toolbar.contains(event.target) && event.target !== handle) setToolbar(false);
+  });
+  $("#menu-gamepad").addEventListener("click", () => {
+    gamepadPanel.classList.toggle("hidden");
+    if (!gamepadPanel.classList.contains("hidden")) keyboardPanel.classList.add("hidden");
+    setToolbar(false);
+  });
+  $("#menu-keyboard").addEventListener("click", () => {
+    keyboardPanel.classList.toggle("hidden");
+    if (!keyboardPanel.classList.contains("hidden")) gamepadPanel.classList.add("hidden");
+    setToolbar(false);
+  });
+  $("#menu-fullscreen").addEventListener("click", async () => {
+    try { if (!document.fullscreenElement) await viewer.requestFullscreen(); } catch (error) { console.warn("Fullscreen unavailable:", error); }
+    setToolbar(false);
+  });
+  $("#menu-exit-fullscreen").addEventListener("click", async () => {
+    try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (error) { console.warn("Could not exit fullscreen:", error); }
+    setToolbar(false);
+  });
+  $("#gamepad-close").addEventListener("click", () => gamepadPanel.classList.add("hidden"));
+  keyboardPanel.querySelectorAll("[data-key]").forEach((keyButton) => {
+    const key = keyButton.dataset.key;
+    const down = (event) => { event.preventDefault(); keyButton.setPointerCapture?.(event.pointerId); sendKey("key_down", key); };
+    const up = (event) => { event.preventDefault(); sendKey("key_up", key); };
+    keyButton.addEventListener("pointerdown", down);
+    keyButton.addEventListener("pointerup", up);
+    keyButton.addEventListener("pointercancel", up);
+    keyButton.addEventListener("lostpointercapture", () => sendKey("key_up", key));
+  });
 }
 
 function leave() {
