@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/pion/rtp"
 )
 
 type Config struct {
@@ -124,13 +126,20 @@ func runSignaling(cfg Config, room *Room) error {
 
 	var peer *webrtc.PeerConnection
 	var track *webrtc.TrackLocalStaticSample
+	var audioTrack *webrtc.TrackLocalStaticRTP
 	var ffmpeg *exec.Cmd
 	var ffmpegDone chan error
+	var audioFFmpeg *exec.Cmd
+	var audioConn *net.UDPConn
+	var currentTier = "high"
+	tierVotes := map[string]int{}
 
 	for {
 		_, payload, err := conn.ReadMessage()
 		if err != nil {
 			if ffmpeg != nil && ffmpeg.Process != nil { _ = ffmpeg.Process.Kill() }
+			if audioFFmpeg != nil && audioFFmpeg.Process != nil { _ = audioFFmpeg.Process.Kill() }
+			if audioConn != nil { _ = audioConn.Close() }
 			if peer != nil { _ = peer.Close() }
 			return err
 		}
@@ -142,6 +151,8 @@ func runSignaling(cfg Config, room *Room) error {
 			Y         float64                  `json:"y"`
 			Buttons   uint16                   `json:"buttons"`
 			LT        uint8                    `json:"lt"`
+			Loss      float64                  `json:"loss"`
+			RTT       float64                  `json:"rtt"`
 			RT        uint8                    `json:"rt"`
 			LX        int16                    `json:"lx"`
 			LY        int16                    `json:"ly"`
@@ -156,6 +167,32 @@ func runSignaling(cfg Config, room *Room) error {
 		case "gamepad":
 			if err := updateVirtualGamepad(msg.Buttons, msg.LT, msg.RT, msg.LX, msg.LY, msg.RX, msg.RY); err != nil {
 				log.Printf("Virtual gamepad error: %v", err)
+			}
+		case "network":
+			if peer != nil && track != nil {
+				target := chooseStreamTier(msg.Loss, msg.RTT)
+				if target != currentTier {
+					tierVotes[target]++
+					if tierVotes[target] >= tierThreshold(currentTier, target) {
+						if ffmpeg != nil && ffmpeg.Process != nil {
+							_ = ffmpeg.Process.Kill()
+							_ = ffmpeg.Wait()
+						}
+						var captureErr error
+						ffmpeg, ffmpegDone, captureErr = startScreenCapture(cfg.FFmpegPath, track, target)
+						if captureErr != nil {
+							log.Printf("Adaptive video restart failed: %v", captureErr)
+						} else {
+							currentTier = target
+							tierVotes = map[string]int{}
+							done := ffmpegDone
+							go func() { if waitErr := <-done; waitErr != nil { log.Printf("Video pipeline stopped: %v", waitErr) } }()
+							log.Printf("Adaptif yayin: %s (loss %.1f%%, RTT %.0f ms)", currentTier, msg.Loss*100, msg.RTT*1000)
+						}
+					}
+				} else {
+					tierVotes = map[string]int{}
+				}
 			}
 		case "input":
 			if strings.HasPrefix(msg.Action, "key_") {
@@ -173,17 +210,24 @@ func runSignaling(cfg Config, room *Room) error {
 				_ = ffmpeg.Wait()
 				ffmpeg = nil
 			}
+			if audioFFmpeg != nil && audioFFmpeg.Process != nil { _ = audioFFmpeg.Process.Kill(); _ = audioFFmpeg.Wait(); audioFFmpeg = nil }
+			if audioConn != nil { _ = audioConn.Close(); audioConn = nil }
 			track = nil
+			audioTrack = nil
+			currentTier = "high"
+			tierVotes = map[string]int{}
 			peer, err = newH264PeerConnection()
 			if err != nil { return fmt.Errorf("WebRTC initialization failed: %w", err) }
 			track, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64002a"}, "screen", "waydisplay")
 			if err != nil { return err }
 			sender, err := peer.AddTrack(track)
 			if err != nil { return err }
-			go func() {
-				buf := make([]byte, 1500)
-				for { if _, _, readErr := sender.Read(buf); readErr != nil { return } }
-			}()
+			go func() { buf := make([]byte, 1500); for { if _, _, readErr := sender.Read(buf); readErr != nil { return } } }()
+			audioTrack, err = webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1"}, "audio", "waydisplay")
+			if err != nil { return fmt.Errorf("Opus track initialization failed: %w", err) }
+			audioSender, err := peer.AddTrack(audioTrack)
+			if err != nil { return err }
+			go func() { buf := make([]byte, 1500); for { if _, _, readErr := audioSender.Read(buf); readErr != nil { return } } }()
 			peer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 				log.Printf("WebRTC state: %s", state.String())
 			})
@@ -202,11 +246,13 @@ func runSignaling(cfg Config, room *Room) error {
 				continue
 			}
 			if ffmpeg == nil {
-				ffmpeg, ffmpegDone, err = startScreenCapture(cfg.FFmpegPath, track)
+				ffmpeg, ffmpegDone, err = startScreenCapture(cfg.FFmpegPath, track, currentTier)
 				if err != nil { return err }
 				done := ffmpegDone
 				go func() { if waitErr := <-done; waitErr != nil { log.Printf("Video pipeline stopped: %v", waitErr) } }()
-				log.Println("DXGI ekran yakalama baslatildi (60 FPS hedefi).")
+				audioFFmpeg, audioConn, err = startAudioCapture(cfg.FFmpegPath, audioTrack)
+				if err != nil { log.Printf("Sistem sesi yakalanamadi (video devam ediyor): %v", err) } else { log.Println("Sistem sesi yakalama baslatildi (WASAPI loopback / Opus).") }
+				log.Println("DXGI ekran yakalama baslatildi (adaptif FPS/bitrate).")
 			}
 
 		case "candidate":
@@ -221,7 +267,29 @@ func runSignaling(cfg Config, room *Room) error {
 
 // FFmpeg ddagrab captures through DXGI and keeps D3D11 frames on the GPU.
 // NVENC consumes those hardware frames directly: no raw BGRA pipe or CPU frame copies.
-func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample) (*exec.Cmd, chan error, error) {
+type streamTier struct { bitrate string; fps int }
+func tierSettings(tier string) streamTier {
+	switch tier {
+	case "ultra": return streamTier{bitrate:"650k", fps:24}
+	case "low": return streamTier{bitrate:"1400k", fps:30}
+	case "balanced": return streamTier{bitrate:"3200k", fps:45}
+	default: return streamTier{bitrate:"6000k", fps:60}
+	}
+}
+func chooseStreamTier(loss, rtt float64) string {
+	if loss >= 0.15 || rtt >= 0.65 { return "ultra" }
+	if loss >= 0.08 || rtt >= 0.38 { return "low" }
+	if loss >= 0.035 || rtt >= 0.24 { return "balanced" }
+	return "high"
+}
+func tierThreshold(current, target string) int {
+	// Drop quickly on a deteriorating link; require more samples before upgrading.
+	order := map[string]int{"ultra":0,"low":1,"balanced":2,"high":3}
+	if order[target] < order[current] { return 2 }
+	return 5
+}
+
+func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample, tier string) (*exec.Cmd, chan error, error) {
 	path, err := exec.LookPath(ffmpegPath)
 	if err != nil {
 		// Prefer the FFmpeg binary bundled beside the host executable.
@@ -237,15 +305,16 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 		return nil, nil, fmt.Errorf("FFmpeg bulunamadi. Waydisplay klasorunde ffmpeg.exe olmali veya ffmpeg_path ayarlanmalı")
 	}
 
+	settings := tierSettings(tier)
 	cmd := exec.Command(path,
 		"-hide_banner", "-loglevel", "warning",
-		"-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=60:draw_mouse=1",
-		"-an", "-c:v", "h264_nvenc",
+		"-f", "lavfi", "-i", fmt.Sprintf("ddagrab=output_idx=0:framerate=%d:draw_mouse=1", settings.fps),
+		"-c:v", "h264_nvenc",
 		"-preset", "p1", "-tune", "ull", "-rc", "cbr",
-		"-b:v", "8M", "-maxrate", "8M", "-bufsize", "1M", "-rc-lookahead", "0",
-		"-profile:v", "high", "-g", "60", "-bf", "0",
+		"-b:v", settings.bitrate, "-maxrate", settings.bitrate, "-bufsize", "500k", "-rc-lookahead", "0",
+		"-profile:v", "high", "-g", fmt.Sprint(settings.fps), "-bf", "0",
 		"-zerolatency", "1", "-delay", "0", "-aud", "1",
-		"-fps_mode", "cfr", "-r", "60", "-enc_time_base", "1:60", "-f", "h264", "pipe:1")
+		"-fps_mode", "cfr", "-r", fmt.Sprint(settings.fps), "-enc_time_base", fmt.Sprintf("1:%d", settings.fps), "-f", "h264", "pipe:1")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, nil, err
@@ -258,7 +327,7 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 	done := make(chan error, 1)
 	go func() {
 		reader := &h264AccessUnitReader{reader: bufio.NewReader(stdout)}
-		duration := time.Second / 60
+		duration := time.Second / time.Duration(settings.fps)
 		for {
 			frame, readErr := reader.Read()
 			if readErr != nil {
