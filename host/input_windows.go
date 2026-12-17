@@ -18,6 +18,12 @@ const (
 )
 
 func handleRemoteInput(action string, nx, ny float64) error {
+  if action == "move_relative" {
+    var cursor struct { X int32; Y int32 }
+    result, _, callErr := user32.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&cursor)))
+    if result == 0 { return callErr }
+    return sendMouseMove(cursor.X+int32(nx), cursor.Y+int32(ny))
+  }
   if nx < 0 { nx = 0 }; if nx > 1 { nx = 1 }
   if ny < 0 { ny = 0 }; if ny > 1 { ny = 1 }
   width, _, _ := user32.NewProc("GetSystemMetrics").Call(smCXScreen)
@@ -28,10 +34,8 @@ func handleRemoteInput(action string, nx, ny float64) error {
   case "move":
     return sendMouseMove(x,y)
   case "click":
-    if err := sendMouseMove(x,y); err != nil { return err }
     mouseEvent(mouseeventfLeftDown); mouseEvent(mouseeventfLeftUp)
   case "right_click":
-    if err := sendMouseMove(x,y); err != nil { return err }
     mouseEvent(mouseeventfRightDown); mouseEvent(mouseeventfRightUp)
   default:
     return fmt.Errorf("unsupported input action: %s", action)
