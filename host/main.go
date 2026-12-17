@@ -131,7 +131,7 @@ func runSignaling(cfg Config, room *Room) error {
 			if peer != nil { continue }
 			peer, err = webrtc.NewPeerConnection(newPeerConfiguration())
 			if err != nil { return fmt.Errorf("WebRTC initialization failed: %w", err) }
-			track, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000}, "screen", "waydisplay")
+			track, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64001f"}, "screen", "waydisplay")
 			if err != nil { return err }
 			sender, err := peer.AddTrack(track)
 			if err != nil { return err }
