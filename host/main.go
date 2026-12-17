@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -178,7 +179,17 @@ func runSignaling(cfg Config, room *Room) error {
 func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample) (*exec.Cmd, chan error, error) {
 	path, err := exec.LookPath(ffmpegPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("FFmpeg bulunamadi. FFmpeg 6+ ve ddagrab/h264_nvenc destekli build gerekli; ffmpeg_path ayarini kontrol et")
+		// Prefer the FFmpeg binary bundled beside the host executable.
+		if exe, exeErr := os.Executable(); exeErr == nil {
+			bundled := filepath.Join(filepath.Dir(exe), "ffmpeg.exe")
+			if _, statErr := os.Stat(bundled); statErr == nil {
+				path = bundled
+				err = nil
+			}
+		}
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("FFmpeg bulunamadi. Waydisplay klasorunde ffmpeg.exe olmali veya ffmpeg_path ayarlanmalı")
 	}
 
 	cmd := exec.Command(path,
