@@ -52,7 +52,18 @@ async function connect(room, token) {
     try {
       if (packet.type === "offer") {
         peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
-        peer.ontrack = ({ streams }) => { video.srcObject = streams[0]; $("#connection-state").textContent = "Bağlandı"; };
+        peer.ontrack = async (event) => {
+          // Keep supported browser playout queues as short as possible.
+          try {
+            if ("playoutDelayHint" in event.receiver) event.receiver.playoutDelayHint = 0;
+            if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 0;
+          } catch {}
+          video.srcObject = event.streams[0];
+          video.muted = true;
+          video.playsInline = true;
+          try { await video.play(); } catch (error) { console.warn("Video autoplay was blocked:", error); }
+          $("#connection-state").textContent = "Bağlandı";
+        };
         peer.onconnectionstatechange = () => {
           $("#connection-state").textContent = peer.connectionState === "connected" ? "Bağlandı" : peer.connectionState;
         };
