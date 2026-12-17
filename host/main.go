@@ -198,7 +198,7 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 		"-an", "-c:v", "h264_nvenc",
 		"-preset", "p1", "-tune", "ull", "-rc", "cbr",
 		"-b:v", "12M", "-maxrate", "12M", "-bufsize", "2M",
-		"-profile:v", "high", "-level", "4.2", "-g", "60", "-bf", "0",
+		"-profile:v", "high", "-g", "60", "-bf", "0",
 		"-zerolatency", "1", "-delay", "0", "-aud", "1",
 		"-fps_mode", "passthrough", "-f", "h264", "pipe:1")
 	stdout, err := cmd.StdoutPipe()
