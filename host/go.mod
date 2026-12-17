@@ -7,4 +7,4 @@ require (
 	github.com/pion/webrtc/v4 v4.1.6
 )
 
-require github.com/openstadia/go-vigem latest
+require github.com/openstadia/go-vigem v0.0.0-20231112104545-cd0c86b3b050
