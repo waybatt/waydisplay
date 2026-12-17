@@ -95,5 +95,4 @@ function leave() {
   viewer.classList.add("hidden");
   button.disabled = false;
 }
-$("#leave-button").addEventListener("click", leave);
 window.addEventListener("beforeunload", () => { if (socket) socket.close(); });
