@@ -130,9 +130,9 @@ func runSignaling(cfg Config, room *Room) error {
 		switch msg.Type {
 		case "viewer-ready":
 			if peer != nil { continue }
-			peer, err = webrtc.NewPeerConnection(newPeerConfiguration())
+			peer, err = newH264PeerConnection()
 			if err != nil { return fmt.Errorf("WebRTC initialization failed: %w", err) }
-			track, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64001f"}, "screen", "waydisplay")
+			track, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64002a"}, "screen", "waydisplay")
 			if err != nil { return err }
 			sender, err := peer.AddTrack(track)
 			if err != nil { return err }
@@ -198,7 +198,7 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 		"-an", "-c:v", "h264_nvenc",
 		"-preset", "p1", "-tune", "ull", "-rc", "cbr",
 		"-b:v", "12M", "-maxrate", "12M", "-bufsize", "2M",
-		"-profile:v", "high", "-g", "60", "-bf", "0",
+		"-profile:v", "high", "-level", "4.2", "-g", "60", "-bf", "0",
 		"-zerolatency", "1", "-delay", "0", "-aud", "1",
 		"-fps_mode", "passthrough", "-f", "h264", "pipe:1")
 	stdout, err := cmd.StdoutPipe()
@@ -268,6 +268,32 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
  		}
  	}
  }
+
+func newH264PeerConnection() (*webrtc.PeerConnection, error) {
+	mediaEngine := &webrtc.MediaEngine{}
+	if err := mediaEngine.RegisterDefaultCodecs(); err != nil {
+		return nil, fmt.Errorf("default codec registration failed: %w", err)
+	}
+	highProfile := webrtc.RTPCodecParameters{
+		RTPCodecCapability: webrtc.RTPCodecCapability{
+			MimeType: webrtc.MimeTypeH264,
+			ClockRate: 90000,
+			SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64002a",
+			RTCPFeedback: []webrtc.RTCPFeedback{
+				{Type: "nack"},
+				{Type: "nack", Parameter: "pli"},
+				{Type: "goog-remb"},
+				{Type: "ccm", Parameter: "fir"},
+			},
+		},
+		PayloadType: 114,
+	}
+	if err := mediaEngine.RegisterCodec(highProfile, webrtc.RTPCodecTypeVideo); err != nil {
+		return nil, fmt.Errorf("H.264 High profile registration failed: %w", err)
+	}
+	api := webrtc.NewAPI(webrtc.WithMediaEngine(mediaEngine))
+	return api.NewPeerConnection(newPeerConfiguration())
+}
 
 func newPeerConfiguration() webrtc.Configuration {
 	return webrtc.Configuration{ICEServers: []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302"}}}}
