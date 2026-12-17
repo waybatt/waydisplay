@@ -129,6 +129,7 @@ func runSignaling(cfg Config, room *Room) error {
 	var ffmpeg *exec.Cmd
 	var ffmpegDone chan error
 	var audioFFmpeg *exec.Cmd
+	var audioCapture *exec.Cmd
 	var audioConn *net.UDPConn
 	var currentTier = "high"
 	tierVotes := map[string]int{}
@@ -138,6 +139,7 @@ func runSignaling(cfg Config, room *Room) error {
 		if err != nil {
 			if ffmpeg != nil && ffmpeg.Process != nil { _ = ffmpeg.Process.Kill() }
 			if audioFFmpeg != nil && audioFFmpeg.Process != nil { _ = audioFFmpeg.Process.Kill() }
+			if audioCapture != nil && audioCapture.Process != nil { _ = audioCapture.Process.Kill() }
 			if audioConn != nil { _ = audioConn.Close() }
 			if peer != nil { _ = peer.Close() }
 			return err
@@ -210,6 +212,7 @@ func runSignaling(cfg Config, room *Room) error {
 				ffmpeg = nil
 			}
 			if audioFFmpeg != nil && audioFFmpeg.Process != nil { _ = audioFFmpeg.Process.Kill(); _ = audioFFmpeg.Wait(); audioFFmpeg = nil }
+			if audioCapture != nil && audioCapture.Process != nil { _ = audioCapture.Process.Kill(); _ = audioCapture.Wait(); audioCapture = nil }
 			if audioConn != nil { _ = audioConn.Close(); audioConn = nil }
 			track = nil
 			audioTrack = nil
@@ -249,7 +252,7 @@ func runSignaling(cfg Config, room *Room) error {
 				if err != nil { return err }
 				done := ffmpegDone
 				go func() { if waitErr := <-done; waitErr != nil { log.Printf("Video pipeline stopped: %v", waitErr) } }()
-				audioFFmpeg, audioConn, err = startAudioCapture(cfg.FFmpegPath, audioTrack)
+				audioFFmpeg, audioCapture, audioConn, err = startAudioCapture(cfg.FFmpegPath, audioTrack)
 				if err != nil { log.Printf("Sistem sesi yakalanamadi (video devam ediyor): %v", err) } else { log.Println("Sistem sesi yakalama baslatildi (WASAPI loopback / Opus).") }
 				log.Println("DXGI ekran yakalama baslatildi (adaptif FPS/bitrate).")
 			}
