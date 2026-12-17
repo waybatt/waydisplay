@@ -290,6 +290,8 @@ function setupGamepadInput() {
   let lastSent = "";
   let lastSendAt = 0;
   let connectedIndex = null;
+  const touchButtons = new Set();
+  const touchBits = {a:0x1000,b:0x2000,x:0x4000,y:0x8000,up:1,down:2,left:4,right:8};
   const buttonBits = [
     0x1000, // A
     0x2000, // B
@@ -318,12 +320,42 @@ function setupGamepadInput() {
     lastSent = serialized;
     lastSendAt = now;
   };
+  document.querySelectorAll("#gamepad-panel [data-pad]").forEach((control) => {
+    const name = control.dataset.pad;
+    if (!touchBits[name]) return;
+    let pointerId = null;
+    const up = (event) => {
+      if (pointerId === null || (event && event.pointerId !== pointerId)) return;
+      touchButtons.delete(name); pointerId = null;
+      control.classList.remove("key-pressed");
+      sendTouchState();
+    };
+    control.addEventListener("pointerdown", (event) => {
+      event.preventDefault(); event.stopPropagation();
+      if (pointerId !== null) return;
+      pointerId = event.pointerId;
+      try { control.setPointerCapture(pointerId); } catch {}
+      touchButtons.add(name); control.classList.add("key-pressed"); sendTouchState();
+    });
+    control.addEventListener("pointerup", (event) => { event.preventDefault(); event.stopPropagation(); up(event); });
+    control.addEventListener("pointercancel", up);
+    control.addEventListener("lostpointercapture", up);
+    control.addEventListener("contextmenu", (event) => event.preventDefault());
+  });
+  function sendTouchState() {
+    let buttons = 0;
+    for (const name of touchButtons) buttons |= touchBits[name] || 0;
+    sendState({ ...zeroState, buttons }, true);
+  }
+
   const normalizedAxis = (value) => {
     const v = Math.max(-1, Math.min(1, Number(value) || 0));
     return Math.abs(v) < 0.08 ? 0 : Math.round(v * 32767);
   };
   window.addEventListener("gamepadconnected", (event) => {
+    event.preventDefault();
     connectedIndex = event.gamepad.index;
+    console.info("Waydisplay gamepad:", event.gamepad.id, "mapping:", event.gamepad.mapping);
     $("#connection-state").textContent = "Kontrolcü bağlandı";
     lastSent = "";
   });
@@ -354,11 +386,26 @@ function setupGamepadInput() {
         rx: normalizedAxis(pad.axes[2]),
         ry: normalizedAxis(-(pad.axes[3] || 0))
       };
+      for (const name of touchButtons) state.buttons |= touchBits[name] || 0;
       sendState(state);
+    } else if (touchButtons.size) {
+      let buttons = 0;
+      for (const name of touchButtons) buttons |= touchBits[name] || 0;
+      sendState({ ...zeroState, buttons });
     }
     requestAnimationFrame(poll);
   };
   if ("getGamepads" in navigator) requestAnimationFrame(poll);
+  if (!window.__waydisplayBackGuard) {
+    window.__waydisplayBackGuard = true;
+    history.pushState({waydisplay:true}, "", location.href);
+    window.addEventListener("popstate", () => { if (active) history.pushState({waydisplay:true}, "", location.href); });
+    window.addEventListener("keydown", (event) => {
+      if (active && ["BrowserBack","GoBack","Escape","Backspace"].includes(event.key)) {
+        event.preventDefault(); event.stopImmediatePropagation();
+      }
+    }, true);
+  }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) sendState(zeroState, true);
   });
