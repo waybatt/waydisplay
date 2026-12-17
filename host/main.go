@@ -226,7 +226,7 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 		"-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=60:draw_mouse=1",
 		"-an", "-c:v", "h264_nvenc",
 		"-preset", "p1", "-tune", "ull", "-rc", "cbr",
-		"-b:v", "12M", "-maxrate", "12M", "-bufsize", "2M",
+		"-b:v", "8M", "-maxrate", "8M", "-bufsize", "1M", "-rc-lookahead", "0",
 		"-profile:v", "high", "-g", "60", "-bf", "0",
 		"-zerolatency", "1", "-delay", "0", "-aud", "1",
 		"-fps_mode", "cfr", "-r", "60", "-enc_time_base", "1:60", "-f", "h264", "pipe:1")
