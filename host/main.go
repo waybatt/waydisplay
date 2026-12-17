@@ -2,6 +2,9 @@ package main
 
 import (
 	"bufio"
+	"crypto/rand"
+	"encoding/hex"
+	"math/big"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -24,6 +27,9 @@ type Config struct {
 	WorkerURL      string `json:"worker_url"`
 	RoomPINDisplay bool   `json:"room_pin_display"`
 	FFmpegPath     string `json:"ffmpeg_path"`
+	RoomID         string `json:"room_id"`
+	PIN            string `json:"pin"`
+	HostToken      string `json:"host_token"`
 }
 
 type Room struct {
@@ -37,7 +43,7 @@ func main() {
 	flag.Parse()
 	cfg, err := loadConfig(*configPath)
 	if err != nil { log.Fatal(err) }
-	room, err := createRoom(cfg.WorkerURL)
+	room, err := createRoom(cfg)
 	if err != nil { log.Fatalf("room creation failed: %v", err) }
 
 	fmt.Println()
@@ -59,41 +65,45 @@ func main() {
 }
 
 func loadConfig(path string) (Config, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if !os.IsNotExist(err) { return Config{}, fmt.Errorf("cannot read %s: %w", path, err) }
-		cfg := Config{WorkerURL: "https://waydisplay.bayaryusufemre.workers.dev", RoomPINDisplay: true, FFmpegPath: "ffmpeg"}
-		data, marshalErr := json.MarshalIndent(cfg, "", "  ")
-		if marshalErr != nil { return Config{}, marshalErr }
-		if writeErr := os.WriteFile(path, data, 0600); writeErr != nil { return Config{}, fmt.Errorf("cannot create %s: %w", path, writeErr) }
-		fmt.Printf("Ilk ayarlar %s dosyasina kaydedildi.\n", path)
-		return cfg, nil
-	}
+	data, readErr := os.ReadFile(path)
 	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil { return Config{}, err }
-	if cfg.WorkerURL == "" { return Config{}, fmt.Errorf("worker_url is required") }
+	if readErr != nil {
+		if !os.IsNotExist(readErr) { return Config{}, fmt.Errorf("cannot read %s: %w", path, readErr) }
+		cfg = Config{WorkerURL: "https://waydisplay.bayaryusufemre.workers.dev", RoomPINDisplay: true, FFmpegPath: "ffmpeg"}
+	} else if err := json.Unmarshal(data, &cfg); err != nil { return Config{}, err }
+	if cfg.WorkerURL == "" { cfg.WorkerURL = "https://waydisplay.bayaryusufemre.workers.dev" }
 	cfg.WorkerURL = strings.TrimRight(cfg.WorkerURL, "/")
 	if cfg.FFmpegPath == "" { cfg.FFmpegPath = "ffmpeg" }
+	changed := false
+	if cfg.RoomID == "" { v, err := randomHex(8); if err != nil { return Config{}, err }; cfg.RoomID = v; changed = true }
+	if cfg.PIN == "" { n, err := rand.Int(rand.Reader, big.NewInt(1000000)); if err != nil { return Config{}, err }; cfg.PIN = fmt.Sprintf("%06d", n.Int64()); changed = true }
+	if cfg.HostToken == "" { v, err := randomHex(32); if err != nil { return Config{}, err }; cfg.HostToken = v; changed = true }
+	if changed || os.IsNotExist(readErr) { encoded, err := json.MarshalIndent(cfg, "", "  "); if err != nil { return Config{}, err }; if err := os.WriteFile(path, encoded, 0600); err != nil { return Config{}, fmt.Errorf("cannot save %s: %w", path, err) }; fmt.Printf("Sabit baglanti bilgileri %s dosyasina kaydedildi.\\n", path) }
 	return cfg, nil
 }
 
-func createRoom(base string) (*Room, error) {
+func randomHex(size int) (string, error) {
+	data := make([]byte, size)
+	if _, err := rand.Read(data); err != nil { return "", err }
+	return hex.EncodeToString(data), nil
+}
+
+func createRoom(cfg Config) (*Room, error) {
 	client := &http.Client{Timeout: 15 * time.Second}
-	req, err := http.NewRequest(http.MethodPost, base+"/api/rooms", nil)
+	body, err := json.Marshal(map[string]string{"room_id": cfg.RoomID, "pin": cfg.PIN, "host_token": cfg.HostToken})
 	if err != nil { return nil, err }
+	req, err := http.NewRequest(http.MethodPost, cfg.WorkerURL+"/api/rooms", strings.NewReader(string(body)))
+	if err != nil { return nil, err }
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil { return nil, err }
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return nil, fmt.Errorf("worker returned %s: %s", resp.Status, body)
-	}
+	if resp.StatusCode != http.StatusOK { responseBody, _ := io.ReadAll(io.LimitReader(resp.Body, 2048)); return nil, fmt.Errorf("worker returned %s: %s", resp.Status, responseBody) }
 	var room Room
 	if err := json.NewDecoder(resp.Body).Decode(&room); err != nil { return nil, err }
-	if room.RoomID == "" || room.HostToken == "" { return nil, fmt.Errorf("worker returned incomplete room credentials") }
+	if room.RoomID != cfg.RoomID || room.PIN != cfg.PIN || room.HostToken != cfg.HostToken { return nil, fmt.Errorf("worker credentials do not match config.json") }
 	return &room, nil
 }
-
 func runSignaling(cfg Config, room *Room) error {
 	u, err := url.Parse(cfg.WorkerURL)
 	if err != nil { return err }
