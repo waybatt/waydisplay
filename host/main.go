@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -134,7 +133,7 @@ func runSignaling(cfg Config, room *Room) error {
 			if peer != nil { continue }
 			peer, err = webrtc.NewPeerConnection(newPeerConfiguration())
 			if err != nil { return fmt.Errorf("WebRTC initialization failed: %w", err) }
-			track, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8}, "screen", "waydisplay")
+			track, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000}, "screen", "waydisplay")
 			if err != nil { return err }
 			sender, err := peer.AddTrack(track)
 			if err != nil { return err }
@@ -176,8 +175,8 @@ func runSignaling(cfg Config, room *Room) error {
 	}
 }
 
-// DXGI Desktop Duplication supplies frames; FFmpeg is used only as a temporary
-// software encoder in this first capture milestone. NVENC replaces it next.
+// DXGI Desktop Duplication supplies frames; NVIDIA NVENC encodes H.264 for WebRTC.
+// Capture currently crosses CPU memory; direct GPU-texture-to-NVENC is a later optimization.
 func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample) (*exec.Cmd, chan error, error) {
 	path, err := exec.LookPath(ffmpegPath)
 	if err != nil {
@@ -211,8 +210,12 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 		"-hide_banner", "-loglevel", "error",
 		"-f", "rawvideo", "-pixel_format", "bgra", "-video_size", fmt.Sprintf("%dx%d", display.PixelWidth, display.PixelHeight),
 		"-framerate", "60", "-i", "pipe:0",
-		"-an", "-vf", "format=yuv420p", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8",
-		"-auto-alt-ref", "0", "-b:v", "8M", "-g", "60", "-f", "ivf", "pipe:1")
+		"-an", "-vf", "format=yuv420p", "-c:v", "h264_nvenc",
+		"-preset", "p1", "-tune", "ull", "-rc", "cbr",
+		"-b:v", "12M", "-maxrate", "12M", "-bufsize", "2M",
+		"-profile:v", "high", "-g", "60", "-bf", "0",
+		"-zerolatency", "1", "-delay", "0", "-aud", "1",
+		"-f", "h264", "pipe:1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil { cancel(); capture.Close(); return nil, nil, err }
 	stdout, err := cmd.StdoutPipe()
@@ -227,25 +230,19 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 		defer stdin.Close()
 		readerDone := make(chan error, 1)
 		go func() {
-			reader := bufio.NewReader(stdout)
-			header := make([]byte, 32)
-			if _, readErr := io.ReadFull(reader, header); readErr != nil { readerDone <- fmt.Errorf("IVF basligi okunamadi: %w", readErr); return }
-			if string(header[:4]) != "DKIF" { readerDone <- fmt.Errorf("kodlayici VP8/IVF cikisi vermedi"); return }
-			fps := binary.LittleEndian.Uint16(header[16:18])
-			if fps == 0 { fps = 60 }
-			duration := time.Second / time.Duration(fps)
+			reader := &h264AccessUnitReader{reader: bufio.NewReader(stdout)}
+			duration := time.Second / 60
 			for {
-				frameHeader := make([]byte, 12)
-				if _, readErr := io.ReadFull(reader, frameHeader); readErr != nil {
-					if readErr != io.EOF { readerDone <- readErr } else { readerDone <- nil }
+				frame, readErr := reader.Read()
+				if readErr != nil {
+					readerDone <- readErr
 					return
 				}
-				size := binary.LittleEndian.Uint32(frameHeader[:4])
-				if size == 0 || size > 32*1024*1024 { readerDone <- fmt.Errorf("gecersiz video frame boyutu"); return }
-				frame := make([]byte, size)
-				if _, readErr := io.ReadFull(reader, frame); readErr != nil { readerDone <- readErr; return }
+				if len(frame) == 0 {
+					continue
+				}
 				if writeErr := track.WriteSample(media.Sample{Data: frame, Duration: duration}); writeErr != nil {
-					log.Printf("Video frame send failed: %v", writeErr)
+					log.Printf("H.264 frame send failed: %v", writeErr)
 				}
 			}
 		}()
@@ -286,6 +283,41 @@ func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample)
 	}()
 	return cmd, done, nil
 }
+
+
+ // h264AccessUnitReader splits Annex-B H.264 output at Access Unit Delimiters
+ // (NAL type 9), so each WebRTC sample contains one encoded video frame.
+ type h264AccessUnitReader struct {
+ 	reader *bufio.Reader
+ 	pending []byte
+ }
+ 
+ func (r *h264AccessUnitReader) Read() ([]byte, error) {
+ 	buf := append([]byte(nil), r.pending...)
+ 	r.pending = nil
+ 	for {
+ 		b, err := r.reader.ReadByte()
+ 		if err != nil {
+ 			if len(buf) > 0 { return buf, nil }
+ 			return nil, err
+ 		}
+ 		buf = append(buf, b)
+ 		n := len(buf)
+ 		if n >= 5 && buf[n-5] == 0 && buf[n-4] == 0 && buf[n-3] == 0 && buf[n-2] == 1 && (buf[n-1]&0x1f) == 9 {
+ 			if n-5 > 0 {
+ 				frame := append([]byte(nil), buf[:n-5]...)
+ 				r.pending = append([]byte(nil), buf[n-5:]...)
+ 				return frame, nil
+ 			}
+ 		} else if n >= 4 && buf[n-4] == 0 && buf[n-3] == 0 && buf[n-2] == 1 && (buf[n-1]&0x1f) == 9 {
+ 			if n-4 > 0 {
+ 				frame := append([]byte(nil), buf[:n-4]...)
+ 				r.pending = append([]byte(nil), buf[n-4:]...)
+ 				return frame, nil
+ 			}
+ 		}
+ 	}
+ }
 
 func newPeerConfiguration() webrtc.Configuration {
 	return webrtc.Configuration{ICEServers: []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302"}}}}
