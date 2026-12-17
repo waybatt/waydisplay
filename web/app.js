@@ -70,7 +70,13 @@ async function connect(room, token) {
           video.muted = false;
           video.volume = 1;
           video.playsInline = true;
-          try { await video.play(); } catch (error) { console.warn("Playback needs a user gesture:", error); }
+          try {
+            await video.play();
+            delete video.dataset.audioNeedsGesture;
+          } catch (error) {
+            video.dataset.audioNeedsGesture = "1";
+            console.warn("Tap the video once to enable audio playback:", error);
+          }
           $("#connection-state").textContent = "Bağlandı";
           $("#connection-state").textContent = "Bağlandı";
         };
@@ -99,6 +105,16 @@ async function connect(room, token) {
   setupTouchControls();
   setupGamepadInput();
 }
+
+video.addEventListener("pointerdown", async () => {
+  if (video.dataset.audioNeedsGesture !== "1") return;
+  try {
+    video.muted = false;
+    video.volume = 1;
+    await video.play();
+    delete video.dataset.audioNeedsGesture;
+  } catch (error) { console.warn("Audio playback still blocked:", error); }
+}, { capture: true });
 
 function sendInput(action, x = 0, y = 0) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
