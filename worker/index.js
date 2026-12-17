@@ -21,16 +21,13 @@ export default {
     if (url.pathname === "/api/health") return json({ ok: true, service: "waydisplay-signaling" });
 
     if (url.pathname === "/api/rooms" && request.method === "POST") {
-      const roomId = randomHex(8);
-      const pin = randomPin();
-      const hostToken = randomHex(32);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const { room_id: roomId, pin, host_token: hostToken } = body || {};
+      if (typeof roomId !== "string" || !/^[a-f0-9]{16}$/.test(roomId) || typeof pin !== "string" || !/^\d{6}$/.test(pin) || typeof hostToken !== "string" || !/^[a-f0-9]{64}$/.test(hostToken)) return json({ error: "invalid_room_credentials" }, 400);
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
-      const response = await stub.fetch("https://room.internal/create", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pinHash: await digest(pin), hostHash: await digest(hostToken) })
-      });
-      if (!response.ok) return json({ error: "room_creation_failed" }, 500);
+      const response = await stub.fetch("https://room.internal/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pinHash: await digest(pin), hostHash: await digest(hostToken) }) });
+      if (!response.ok) return json({ error: "room_credentials_conflict" }, 409);
       return json({ room_id: roomId, pin, host_token: hostToken });
     }
 
@@ -73,13 +70,14 @@ export class Room extends DurableObject {
     const url = new URL(request.url);
     if (url.pathname === "/create" && request.method === "POST") {
       const body = await request.json();
-      if (await this.ctx.storage.get("created")) return new Response("exists", { status: 409 });
-      await this.ctx.storage.put({
-        created: true,
-        pinHash: body.pinHash,
-        hostHash: body.hostHash,
-        createdAt: Date.now()
-      });
+      const created = await this.ctx.storage.get("created");
+      if (created) {
+        const existingHostHash = await this.ctx.storage.get("hostHash");
+        if (existingHostHash !== body.hostHash) return new Response("credentials conflict", { status: 409 });
+        await this.ctx.storage.put("pinHash", body.pinHash);
+        return new Response("reused");
+      }
+      await this.ctx.storage.put({ created: true, pinHash: body.pinHash, hostHash: body.hostHash, createdAt: Date.now() });
       return new Response("created");
     }
 
