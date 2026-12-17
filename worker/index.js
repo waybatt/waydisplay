@@ -24,7 +24,7 @@ export default {
       let body;
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
       const { room_id: roomId, pin, host_token: hostToken } = body || {};
-      if (typeof roomId !== "string" || !/^[a-f0-9]{16}$/.test(roomId) || typeof pin !== "string" || !/^\d{6}$/.test(pin) || typeof hostToken !== "string" || !/^[a-f0-9]{64}$/.test(hostToken)) return json({ error: "invalid_room_credentials" }, 400);
+      if (typeof roomId !== "string" || !/^[a-f0-9]{6}$/g.test(roomId) || typeof pin !== "string" || !/^\d{6}$/.test(pin) || typeof hostToken !== "string" || !/^[a-f0-9]{64}$/.test(hostToken)) return json({ error: "invalid_room_credentials" }, 400);
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       const response = await stub.fetch("https://room.internal/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pinHash: await digest(pin), hostHash: await digest(hostToken) }) });
       if (!response.ok) return json({ error: "room_credentials_conflict" }, 409);
