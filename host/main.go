@@ -131,7 +131,7 @@ func runSignaling(cfg Config, room *Room) error {
 	var audioFFmpeg *exec.Cmd
 	var audioCapture *exec.Cmd
 	var audioConn *net.UDPConn
-	var currentTier = "high"
+	var currentTier = "balanced"
 	tierVotes := map[string]int{}
 
 	for {
@@ -216,7 +216,7 @@ func runSignaling(cfg Config, room *Room) error {
 			if audioConn != nil { _ = audioConn.Close(); audioConn = nil }
 			track = nil
 			audioTrack = nil
-			currentTier = "high"
+			currentTier = "balanced"
 			tierVotes = map[string]int{}
 			peer, err = newH264PeerConnection()
 			if err != nil { return fmt.Errorf("WebRTC initialization failed: %w", err) }
