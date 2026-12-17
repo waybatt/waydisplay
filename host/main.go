@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"flag"
@@ -18,6 +19,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/go-mswin/screencapture"
 )
 
 type Config struct {
@@ -160,8 +162,8 @@ func runSignaling(cfg Config, room *Room) error {
 			if ffmpeg == nil {
 				ffmpeg, ffmpegDone, err = startScreenCapture(cfg.FFmpegPath, track)
 				if err != nil { return err }
-				go func() { if waitErr := <-ffmpegDone; waitErr != nil { log.Printf("FFmpeg stopped: %v", waitErr) } }()
-				log.Println("Ekran aktarimi baslatildi.")
+				go func() { if waitErr := <-ffmpegDone; waitErr != nil { log.Printf("Video pipeline stopped: %v", waitErr) } }()
+				log.Println("DXGI ekran yakalama baslatildi (60 FPS hedefi).")
 			}
 
 		case "candidate":
@@ -174,41 +176,105 @@ func runSignaling(cfg Config, room *Room) error {
 	}
 }
 
+// DXGI Desktop Duplication supplies frames; FFmpeg is used only as a temporary
+// software encoder in this first capture milestone. NVENC replaces it next.
 func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample) (*exec.Cmd, chan error, error) {
 	path, err := exec.LookPath(ffmpegPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("FFmpeg bulunamadi. FFmpeg'i kur veya config.json icindeki ffmpeg_path alanina ffmpeg.exe yolunu yaz")
+		return nil, nil, fmt.Errorf("gecici video kodlayici bulunamadi. FFmpeg yolunu config.json icindeki ffmpeg_path alanina yaz")
 	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	displays, err := screencapture.Displays(ctx)
+	if err != nil || len(displays) == 0 {
+		cancel()
+		return nil, nil, fmt.Errorf("ekranlar listelenemedi: %w", err)
+	}
+	var display = displays[0]
+	for _, candidate := range displays {
+		if candidate.Primary { display = candidate; break }
+	}
+	capture, err := screencapture.CaptureDisplay(ctx, display, screencapture.Options{
+		FPS: 60, Backend: screencapture.BackendDuplication, QueueDepth: 3,
+	})
+	if err != nil {
+		cancel()
+		return nil, nil, fmt.Errorf("DXGI Desktop Duplication baslatilamadi: %w", err)
+	}
+	log.Printf("DXGI: %s, %dx%d, %s", display.DeviceName, display.PixelWidth, display.PixelHeight, capture.Path())
+
 	cmd := exec.Command(path,
 		"-hide_banner", "-loglevel", "error",
-		"-f", "gdigrab", "-draw_mouse", "0", "-framerate", "30", "-i", "desktop",
+		"-f", "rawvideo", "-pixel_format", "bgra", "-video_size", fmt.Sprintf("%dx%d", display.PixelWidth, display.PixelHeight),
+		"-framerate", "60", "-i", "pipe:0",
 		"-an", "-vf", "format=yuv420p", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8",
-		"-auto-alt-ref", "0", "-b:v", "2M", "-g", "30", "-f", "ivf", "pipe:1")
+		"-auto-alt-ref", "0", "-b:v", "8M", "-g", "60", "-f", "ivf", "pipe:1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil { cancel(); capture.Close(); return nil, nil, err }
 	stdout, err := cmd.StdoutPipe()
-	if err != nil { return nil, nil, err }
+	if err != nil { cancel(); capture.Close(); return nil, nil, err }
 	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil { return nil, nil, fmt.Errorf("FFmpeg baslatilamadi: %w", err) }
+	if err := cmd.Start(); err != nil { cancel(); capture.Close(); return nil, nil, fmt.Errorf("video encoder baslatilamadi: %w", err) }
+
 	done := make(chan error, 1)
 	go func() {
-		reader := bufio.NewReader(stdout)
-		header := make([]byte, 32)
-		if _, readErr := io.ReadFull(reader, header); readErr != nil { done <- fmt.Errorf("IVF basligi okunamadi: %w", readErr); return }
-		if string(header[:4]) != "DKIF" { done <- fmt.Errorf("FFmpeg VP8/IVF cikisi vermedi"); return }
-		fps := binary.LittleEndian.Uint16(header[16:18])
-		if fps == 0 { fps = 30 }
-		duration := time.Second / time.Duration(fps)
-		for {
-			frameHeader := make([]byte, 12)
-			if _, readErr := io.ReadFull(reader, frameHeader); readErr != nil {
-				if readErr != io.EOF { done <- readErr } else { done <- nil }
-				return
+		defer cancel()
+		defer capture.Close()
+		defer stdin.Close()
+		readerDone := make(chan error, 1)
+		go func() {
+			reader := bufio.NewReader(stdout)
+			header := make([]byte, 32)
+			if _, readErr := io.ReadFull(reader, header); readErr != nil { readerDone <- fmt.Errorf("IVF basligi okunamadi: %w", readErr); return }
+			if string(header[:4]) != "DKIF" { readerDone <- fmt.Errorf("kodlayici VP8/IVF cikisi vermedi"); return }
+			fps := binary.LittleEndian.Uint16(header[16:18])
+			if fps == 0 { fps = 60 }
+			duration := time.Second / time.Duration(fps)
+			for {
+				frameHeader := make([]byte, 12)
+				if _, readErr := io.ReadFull(reader, frameHeader); readErr != nil {
+					if readErr != io.EOF { readerDone <- readErr } else { readerDone <- nil }
+					return
+				}
+				size := binary.LittleEndian.Uint32(frameHeader[:4])
+				if size == 0 || size > 32*1024*1024 { readerDone <- fmt.Errorf("gecersiz video frame boyutu"); return }
+				frame := make([]byte, size)
+				if _, readErr := io.ReadFull(reader, frame); readErr != nil { readerDone <- readErr; return }
+				if writeErr := track.WriteSample(media.Sample{Data: frame, Duration: duration}); writeErr != nil {
+					log.Printf("Video frame send failed: %v", writeErr)
+				}
 			}
-			size := binary.LittleEndian.Uint32(frameHeader[:4])
-			if size == 0 || size > 16*1024*1024 { done <- fmt.Errorf("gecersiz video frame boyutu"); return }
-			frame := make([]byte, size)
-			if _, readErr := io.ReadFull(reader, frame); readErr != nil { done <- readErr; return }
-			if writeErr := track.WriteSample(media.Sample{Data: frame, Duration: duration}); writeErr != nil {
-				log.Printf("Video frame send failed: %v", writeErr)
+		}()
+
+		frame, waitErr := capture.WaitFrame(ctx)
+		if waitErr != nil { done <- fmt.Errorf("DXGI ilk kare alinamadi: %w", waitErr); _ = cmd.Process.Kill(); return }
+		frameBytes := make([]byte, frame.TightLen())
+		if _, err := frame.CopyTight(frameBytes); err != nil { done <- err; _ = cmd.Process.Kill(); return }
+		ticker := time.NewTicker(time.Second / 60)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				done <- <-readerDone
+				return
+			case <-ticker.C:
+				if latest, fresh := capture.Frame(); fresh {
+					if len(frameBytes) != latest.TightLen() {
+						done <- fmt.Errorf("ekran cozunurlugu aktarim sirasinda degisti")
+						_ = cmd.Process.Kill()
+						return
+					}
+					if _, err := latest.CopyTight(frameBytes); err != nil {
+						done <- err
+						_ = cmd.Process.Kill()
+						return
+					}
+				}
+				if _, err := stdin.Write(frameBytes); err != nil {
+					done <- fmt.Errorf("kodlayiciya kare gonderilemedi: %w", err)
+					_ = cmd.Process.Kill()
+					return
+				}
 			}
 		}
 	}()
