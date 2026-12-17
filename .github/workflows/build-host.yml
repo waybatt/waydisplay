@@ -24,6 +24,15 @@ jobs:
       - name: Resolve Go dependencies
         working-directory: host
         run: go mod tidy
+      - name: Build ViGEmClient native DLL
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/nefarius/ViGEmClient.git "$env:RUNNER_TEMP\ViGEmClient"
+          cmake -S "$env:RUNNER_TEMP\ViGEmClient" -B "$env:RUNNER_TEMP\ViGEmClient\build" -A x64 -DViGEmClient_DLL=ON
+          cmake --build "$env:RUNNER_TEMP\ViGEmClient\build" --config Release
+          $dll = Get-ChildItem "$env:RUNNER_TEMP\ViGEmClient\build" -Filter ViGEmClient.dll -Recurse | Select-Object -First 1
+          if (-not $dll) { throw "ViGEmClient.dll build output not found" }
+          Copy-Item $dll.FullName "host\ViGEmClient.dll"
       - name: Build host
         working-directory: host
         run: go build -trimpath -ldflags="-s -w" -o waydisplay-host.exe .
