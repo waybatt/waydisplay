@@ -156,7 +156,7 @@ function setupTouchControls() {
   const toolbar = $("#top-toolbar");
   const handle = $("#toolbar-handle");
   const gamepadPanel = $("#gamepad-panel");
-  const keyboardPanel = $("#keyboard-panel);
+  const keyboardPanel = $("#keyboard-panel");
   const setToolbar = (open) => {
     toolbar.classList.toggle("hidden", !open);
     handle.setAttribute("aria-expanded", String(open));
