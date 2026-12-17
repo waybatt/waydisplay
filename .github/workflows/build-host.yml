@@ -21,6 +21,12 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.27.1"
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build native WASAPI audio capture helper
+        shell: pwsh
+        run: |
+          cl /nologo /O2 /EHsc host\audio_capture.cpp /Fe:host\audio_capture.exe /link ole32.lib uuid.lib
+          if ($LASTEXITCODE -ne 0) { throw "WASAPI helper compilation failed" }
       - name: Resolve Go dependencies
         working-directory: host
         run: go mod tidy
@@ -60,4 +66,5 @@ jobs:
             host/waydisplay-host.exe
             host/ffmpeg.exe
             host/ViGEmClient.dll
+            host/audio_capture.exe
           if-no-files-found: error
