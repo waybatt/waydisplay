@@ -14,3 +14,14 @@
 .keyboard-row button{min-width:0;flex:1;height:42px;border:1px solid #555;border-radius:6px;background:#292929;color:#fff;font:700 11px Montserrat,Arial,sans-serif;touch-action:none}
 .keyboard-row .space-key{flex:3}
 @media(max-width:520px){.top-toolbar{width:calc(100% - 16px);justify-content:center;gap:4px;padding:7px 4px}.top-toolbar button{padding:9px 6px;font-size:10px}.top-toolbar button span{font-size:9px}.keyboard-row{gap:3px}.keyboard-row button{height:38px;font-size:10px}}
+
+/* Full-width compact QWERTY touch keyboard */
+.keyboard-panel{left:0;right:0;bottom:0;gap:5px;padding:9px 7px max(9px,env(safe-area-inset-bottom));border-radius:12px 12px 0 0;background:rgba(12,12,12,.96);z-index:14}
+.keyboard-row{width:100%;gap:4px}
+.keyboard-row button{height:clamp(34px,6.2vh,52px);flex:1;min-width:0;padding:0 2px;font-size:clamp(10px,1.8vw,14px);border-radius:5px;background:#303030}
+.keyboard-row .wide-key{flex:1.55}
+.keyboard-row .space-key{flex:4}
+.keyboard-row.function-row button{height:32px;font-size:10px;background:#222}
+.keyboard-row.bottom-row button{font-size:10px}
+.keyboard-row button.key-pressed{background:#666;transform:translateY(1px)}
+@media(max-width:520px){.keyboard-panel{padding-left:4px;padding-right:4px;gap:4px}.keyboard-row{gap:3px}.keyboard-row button{height:clamp(32px,6vh,44px);font-size:10px}.keyboard-row .wide-key{flex:1.45}.keyboard-row .space-key{flex:3.2}}
