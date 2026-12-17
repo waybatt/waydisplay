@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -18,7 +17,6 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
-	"github.com/go-mswin/screencapture"
 )
 
 type Config struct {
@@ -175,115 +173,56 @@ func runSignaling(cfg Config, room *Room) error {
 	}
 }
 
-// DXGI Desktop Duplication supplies frames; NVIDIA NVENC encodes H.264 for WebRTC.
-// Capture currently crosses CPU memory; direct GPU-texture-to-NVENC is a later optimization.
+// FFmpeg ddagrab captures through DXGI and keeps D3D11 frames on the GPU.
+// NVENC consumes those hardware frames directly: no raw BGRA pipe or CPU frame copies.
 func startScreenCapture(ffmpegPath string, track *webrtc.TrackLocalStaticSample) (*exec.Cmd, chan error, error) {
 	path, err := exec.LookPath(ffmpegPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("gecici video kodlayici bulunamadi. FFmpeg yolunu config.json icindeki ffmpeg_path alanina yaz")
+		return nil, nil, fmt.Errorf("FFmpeg bulunamadi. FFmpeg 6+ ve ddagrab/h264_nvenc destekli build gerekli; ffmpeg_path ayarini kontrol et")
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	displays, err := screencapture.Displays(ctx)
-	if err != nil {
-		cancel()
-		return nil, nil, fmt.Errorf("ekranlar listelenemedi: %w", err)
-	}
-	if len(displays) == 0 {
-		cancel()
-		return nil, nil, fmt.Errorf("sistemde yakalanabilir ekran bulunamadi")
-	}
-	var display = displays[0]
-	for _, candidate := range displays {
-		if candidate.Primary { display = candidate; break }
-	}
-	capture, err := screencapture.CaptureDisplay(ctx, display, screencapture.Options{
-		FPS: 60, Backend: screencapture.BackendDuplication, QueueDepth: 3,
-	})
-	if err != nil {
-		cancel()
-		return nil, nil, fmt.Errorf("DXGI Desktop Duplication baslatilamadi: %w", err)
-	}
-	log.Printf("DXGI: %s, %dx%d, %s", display.DeviceName, display.PixelWidth, display.PixelHeight, capture.Path())
 
 	cmd := exec.Command(path,
-		"-hide_banner", "-loglevel", "error",
-		"-f", "rawvideo", "-pixel_format", "bgra", "-video_size", fmt.Sprintf("%dx%d", display.PixelWidth, display.PixelHeight),
-		"-framerate", "60", "-i", "pipe:0",
-		"-an", "-vf", "format=yuv420p", "-c:v", "h264_nvenc",
+		"-hide_banner", "-loglevel", "warning",
+		"-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=60:draw_mouse=1",
+		"-an", "-c:v", "h264_nvenc",
 		"-preset", "p1", "-tune", "ull", "-rc", "cbr",
 		"-b:v", "12M", "-maxrate", "12M", "-bufsize", "2M",
 		"-profile:v", "high", "-g", "60", "-bf", "0",
 		"-zerolatency", "1", "-delay", "0", "-aud", "1",
-		"-f", "h264", "pipe:1")
-	stdin, err := cmd.StdinPipe()
-	if err != nil { cancel(); capture.Close(); return nil, nil, err }
+		"-fps_mode", "passthrough", "-f", "h264", "pipe:1")
 	stdout, err := cmd.StdoutPipe()
-	if err != nil { cancel(); capture.Close(); return nil, nil, err }
+	if err != nil {
+		return nil, nil, err
+	}
 	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil { cancel(); capture.Close(); return nil, nil, fmt.Errorf("video encoder baslatilamadi: %w", err) }
+	if err := cmd.Start(); err != nil {
+		return nil, nil, fmt.Errorf("DXGI/NVENC pipeline baslatilamadi: %w", err)
+	}
 
 	done := make(chan error, 1)
 	go func() {
-		defer cancel()
-		defer capture.Close()
-		defer stdin.Close()
-		readerDone := make(chan error, 1)
-		go func() {
-			reader := &h264AccessUnitReader{reader: bufio.NewReader(stdout)}
-			duration := time.Second / 60
-			for {
-				frame, readErr := reader.Read()
-				if readErr != nil {
-					readerDone <- readErr
-					return
-				}
-				if len(frame) == 0 {
-					continue
-				}
-				if writeErr := track.WriteSample(media.Sample{Data: frame, Duration: duration}); writeErr != nil {
-					log.Printf("H.264 frame send failed: %v", writeErr)
-				}
-			}
-		}()
-
-		frame, waitErr := capture.WaitFrame(ctx)
-		if waitErr != nil { done <- fmt.Errorf("DXGI ilk kare alinamadi: %w", waitErr); _ = cmd.Process.Kill(); return }
-		frameBytes := make([]byte, frame.TightLen())
-		if _, err := frame.CopyTight(frameBytes); err != nil { done <- err; _ = cmd.Process.Kill(); return }
-		ticker := time.NewTicker(time.Second / 60)
-		defer ticker.Stop()
+		reader := &h264AccessUnitReader{reader: bufio.NewReader(stdout)}
+		duration := time.Second / 60
 		for {
-			select {
-			case <-ctx.Done():
-				_ = stdin.Close()
-				if cmd.Process != nil { _ = cmd.Process.Kill() }
-				done <- <-readerDone
+			frame, readErr := reader.Read()
+			if readErr != nil {
+				if readErr == io.EOF {
+					done <- nil
+				} else {
+					done <- fmt.Errorf("H.264 akisi okunamadi: %w", readErr)
+				}
 				return
-			case <-ticker.C:
-				if latest, fresh := capture.Frame(); fresh {
-					if len(frameBytes) != latest.TightLen() {
-						done <- fmt.Errorf("ekran cozunurlugu aktarim sirasinda degisti")
-						_ = cmd.Process.Kill()
-						return
-					}
-					if _, err := latest.CopyTight(frameBytes); err != nil {
-						done <- err
-						_ = cmd.Process.Kill()
-						return
-					}
-				}
-				if _, err := stdin.Write(frameBytes); err != nil {
-					done <- fmt.Errorf("kodlayiciya kare gonderilemedi: %w", err)
-					_ = cmd.Process.Kill()
-					return
-				}
+			}
+			if len(frame) == 0 {
+				continue
+			}
+			if writeErr := track.WriteSample(media.Sample{Data: frame, Duration: duration}); writeErr != nil {
+				log.Printf("H.264 frame send failed: %v", writeErr)
 			}
 		}
 	}()
 	return cmd, done, nil
 }
-
 
  // h264AccessUnitReader splits Annex-B H.264 output at Access Unit Delimiters
  // (NAL type 9), so each WebRTC sample contains one encoded video frame.
