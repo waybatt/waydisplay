@@ -115,6 +115,14 @@ export class Room extends DurableObject {
           try { peer.send(event.data); } catch { this.sessions.delete(peer); }
         }
       });
+      // Notify the host when a viewer arrives, and the viewer when a host arrives.
+      for (const peer of this.sessions) {
+        if (peer === server) continue;
+        const peerRole = peer.deserializeAttachment()?.role;
+        if ((role === "viewer" && peerRole === "host") || (role === "host" && peerRole === "viewer")) {
+          try { peer.send(JSON.stringify({ type: "viewer-ready" })); } catch { this.sessions.delete(peer); }
+        }
+      }
       const cleanup = () => this.sessions.delete(server);
       server.addEventListener("close", cleanup);
       server.addEventListener("error", cleanup);
