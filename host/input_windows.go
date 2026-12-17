@@ -49,3 +49,18 @@ func sendMouseMove(x, y int32) error {
 func mouseEvent(flags uintptr) {
   user32.NewProc("mouse_event").Call(flags, 0, 0, 0, 0)
 }
+
+const keyeventfKeyup = 0x0002
+func handleRemoteKey(action, key string) error {
+  keys := map[string]byte{
+    "ESC": 0x1B, "TAB": 0x09, "Q": 0x51, "E": 0x45, "R": 0x52, "F": 0x46, "G": 0x47,
+    "W": 0x57, "A": 0x41, "S": 0x53, "D": 0x44, "SHIFT": 0x10, "CTRL": 0x11,
+    "SPACE": 0x20, "ENTER": 0x0D, "BACKSPACE": 0x08,
+  }
+  vk, ok := keys[key]
+  if !ok { return fmt.Errorf("unsupported key: %s", key) }
+  var flags uintptr
+  if action == "key_up" { flags = keyeventfKeyup } else if action != "key_down" { return fmt.Errorf("unsupported key action: %s", action) }
+  user32.NewProc("keybd_event").Call(uintptr(vk), 0, flags, 0)
+  return nil
+}
