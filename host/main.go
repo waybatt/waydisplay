@@ -44,6 +44,11 @@ func main() {
 	if err != nil { log.Fatal(err) }
 	room, err := createRoom(cfg)
 	if err != nil { log.Fatalf("room creation failed: %v", err) }
+	if err := initVirtualGamepad(); err != nil {
+		log.Printf("Sanal Xbox kontrolcusu baslatilamadi: %v", err)
+	} else {
+		log.Println("Sanal Xbox 360 kontrolcusu hazir; tarayicidan DualSense bekleniyor.")
+	}
 
 	fmt.Println()
 	fmt.Println("========================================")
@@ -135,12 +140,23 @@ func runSignaling(cfg Config, room *Room) error {
 			Key       string                   `json:"key"`
 			X         float64                  `json:"x"`
 			Y         float64                  `json:"y"`
+			Buttons   uint16                   `json:"buttons"`
+			LT        uint8                    `json:"lt"`
+			RT        uint8                    `json:"rt"`
+			LX        int16                    `json:"lx"`
+			LY        int16                    `json:"ly"`
+			RX        int16                    `json:"rx"`
+			RY        int16                    `json:"ry"`
 			SDP       string                   `json:"sdp"`
 			Candidate *webrtc.ICECandidateInit `json:"candidate"`
 		}
 		if err := json.Unmarshal(payload, &msg); err != nil { continue }
 
 		switch msg.Type {
+		case "gamepad":
+			if err := updateVirtualGamepad(msg.Buttons, msg.LT, msg.RT, msg.LX, msg.LY, msg.RX, msg.RY); err != nil {
+				log.Printf("Virtual gamepad error: %v", err)
+			}
 		case "input":
 			if strings.HasPrefix(msg.Action, "key_") {
 				if err := handleRemoteKey(msg.Action, msg.Key); err != nil { log.Printf("Remote key error: %v", err) }
