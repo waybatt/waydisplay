@@ -26,12 +26,23 @@
   <section id="viewer" class="viewer hidden" aria-label="Yayın">
     <span id="connection-state" class="sr-only" role="status">Bağlantı kuruluyor…</span>
     <video id="remote-video" autoplay playsinline></video>
-    <button id="gamepad-toggle" class="gamepad-toggle" type="button" aria-label="Kontrolcüyü aç" title="Kontrolcü">🎮</button>
+    <button id="toolbar-handle" class="toolbar-handle" type="button" aria-label="Üst menüyü aç" aria-expanded="false"><span></span><b>⌄</b></button>
+    <nav id="top-toolbar" class="top-toolbar hidden" aria-label="Yayın kontrolleri">
+      <button id="menu-gamepad" type="button">🎮 <span>Kontrolcü</span></button>
+      <button id="menu-keyboard" type="button">⌨ <span>Klavye</span></button>
+      <button id="menu-fullscreen" type="button">⛶ <span>Tam ekran</span></button>
+      <button id="menu-exit-fullscreen" type="button">↙ <span>Tam ekrandan çık</span></button>
+    </nav>
     <div id="gamepad-panel" class="gamepad-panel hidden" aria-label="Sanal kontrolcü">
       <button id="gamepad-close" class="gamepad-close" type="button" aria-label="Kapat">×</button>
       <div class="pad-side"><div class="dpad"><button data-pad="up">▲</button><div><button data-pad="left">◀</button><button data-pad="down">▼</button><button data-pad="right">▶</button></div></div></div>
       <div class="pad-side face-buttons"><button data-pad="y">Y</button><div><button data-pad="x">X</button><button data-pad="b">B</button></div><button data-pad="a">A</button></div>
       <div class="pad-hint">Sanal kontrolcü arayüzü</div>
+    </div>
+    <div id="keyboard-panel" class="keyboard-panel hidden" aria-label="Sanal klavye">
+      <div class="keyboard-row"><button data-key="ESC">ESC</button><button data-key="TAB">TAB</button><button data-key="Q">Q</button><button data-key="E">E</button><button data-key="R">R</button><button data-key="F">F</button><button data-key="G">G</button></div>
+      <div class="keyboard-row"><button data-key="W">W</button><button data-key="A">A</button><button data-key="S">S</button><button data-key="D">D</button><button data-key="SHIFT">SHIFT</button><button data-key="CTRL">CTRL</button></div>
+      <div class="keyboard-row"><button data-key="SPACE" class="space-key">SPACE</button><button data-key="ENTER">ENTER</button><button data-key="BACKSPACE">⌫</button></div>
     </div>
   </section>
   <script type="module" src="/app.js"></script>
