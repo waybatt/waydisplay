@@ -140,20 +140,15 @@ func runSignaling(cfg Config, room *Room) error {
 				buf := make([]byte, 1500)
 				for { if _, _, readErr := sender.Read(buf); readErr != nil { return } }
 			}()
-			peer.OnICECandidate(func(candidate *webrtc.ICECandidate) {
-				if candidate != nil {
-					if writeErr := conn.WriteJSON(map[string]interface{}{"type": "candidate", "candidate": candidate.ToJSON()}); writeErr != nil {
-						log.Printf("ICE candidate send failed: %v", writeErr)
-					}
-				}
-			})
 			peer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 				log.Printf("WebRTC state: %s", state.String())
 			})
+			gatherComplete := webrtc.GatheringCompletePromise(peer)
 			offer, err := peer.CreateOffer(nil)
 			if err != nil { return err }
 			if err = peer.SetLocalDescription(offer); err != nil { return err }
-			if err = conn.WriteJSON(map[string]interface{}{"type": "offer", "sdp": offer.SDP}); err != nil { return err }
+			<-gatherComplete
+			if err = conn.WriteJSON(map[string]interface{}{"type": "offer", "sdp": peer.LocalDescription().SDP}); err != nil { return err }
 			log.Println("Viewer bulundu; WebRTC teklifi gonderildi.")
 
 		case "answer":
