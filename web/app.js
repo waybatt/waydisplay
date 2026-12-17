@@ -19,8 +19,8 @@ form.addEventListener("submit", async (event) => {
   if (active) return;
   const room = $("#room").value.trim().toLowerCase();
   const pin = $("#pin").value.trim();
-  if (!/^[a-f0-9]{16}$/.test(room) || !/^\d{6}$/.test(pin)) {
-    showError("Room ID 16 karakter, PIN ise 6 rakam olmalı.");
+  if (!/^[a-f0-9]{6}$/.test(room) || !/^\d{6}$/.test(pin)) {
+    showError("Host kodu ve şifre 6 karakterli olmalı (a-f ve 0-9).");
     return;
   }
   button.disabled = true;
