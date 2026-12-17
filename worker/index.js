@@ -85,8 +85,9 @@ export class Room extends DurableObject {
 
     if (url.pathname === "/join" && request.method === "POST") {
       const body = await request.json();
-      const room = await this.ctx.storage.get(["created", "pinHash"]);
-      if (!room.created || room.pinHash !== body.pinHash) return new Response("forbidden", { status: 403 });
+      const created = await this.ctx.storage.get("created");
+      const pinHash = await this.ctx.storage.get("pinHash");
+      if (!created || pinHash !== body.pinHash) return new Response("forbidden", { status: 403 });
       const viewerToken = randomHex(32);
       await this.ctx.storage.put("viewer:" + await digest(viewerToken), true);
       return json({ viewer_token: viewerToken });
@@ -97,9 +98,10 @@ export class Room extends DurableObject {
       const role = url.searchParams.get("role");
       const token = url.searchParams.get("token");
       if (!["host", "viewer"].includes(role) || !token) return new Response("Unauthorized", { status: 401 });
-      const room = await this.ctx.storage.get(["created", "hostHash"]);
-      if (!room.created) return new Response("Room not found", { status: 404 });
-      if (role === "host" && room.hostHash !== await digest(token)) return new Response("Unauthorized", { status: 401 });
+      const created = await this.ctx.storage.get("created");
+      const hostHash = await this.ctx.storage.get("hostHash");
+      if (!created) return new Response("Room not found", { status: 404 });
+      if (role === "host" && hostHash !== await digest(token)) return new Response("Unauthorized", { status: 401 });
       if (role === "viewer" && !(await this.ctx.storage.get("viewer:" + await digest(token)))) return new Response("Unauthorized", { status: 401 });
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -120,9 +122,4 @@ export class Room extends DurableObject {
     }
     return new Response("Not found", { status: 404 });
   }
-}
-
-async function digest(value) {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(hash)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
