@@ -27,9 +27,22 @@ jobs:
       - name: Build host
         working-directory: host
         run: go build -trimpath -ldflags="-s -w" -o waydisplay-host.exe .
-      - name: Upload Windows executable
+      - name: Download FFmpeg with DXGI and NVENC support
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
+          $ffmpeg = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Filter ffmpeg.exe -Recurse | Select-Object -First 1
+          if (-not $ffmpeg) { throw "ffmpeg.exe not found in downloaded build" }
+          Copy-Item $ffmpeg.FullName "host\ffmpeg.exe"
+          & "host\ffmpeg.exe" -filters 2>&1 | Select-String "ddagrab" -ErrorAction Stop
+          & "host\ffmpeg.exe" -encoders 2>&1 | Select-String "h264_nvenc" -ErrorAction Stop
+      - name: Upload Windows host bundle
         uses: actions/upload-artifact@v4
         with:
           name: waydisplay-host-windows
-          path: host/waydisplay-host.exe
+          path: |
+            host/waydisplay-host.exe
+            host/ffmpeg.exe
           if-no-files-found: error
