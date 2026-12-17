@@ -4,7 +4,7 @@ package main
 
 import (
   "fmt"
-  "syscall"
+  "syscall"\n  "unsafe"
 )
 
 var user32 = syscall.NewLazyDLL("user32.dll")
