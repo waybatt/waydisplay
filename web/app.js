@@ -105,37 +105,58 @@ function sendKey(action, key) {
 }
 
 function setupTouchControls() {
-  let pointer = null;
-  let startX = 0, startY = 0, moved = false, longPress = false, longTimer;
-  const position = (event) => {
-    const rect = video.getBoundingClientRect();
-    const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    return [x, y];
-  };
+  // Moonlight-style relative touchpad: finger movement moves the remote cursor
+  // by a delta; touching a point never teleports the cursor there.
+  const activeTouches = new Map();
+  let lastTap = 0;
+  let gestureMoved = false;
+  let gestureStart = null;
+  const sendRelative = (dx, dy) => sendInput("move_relative", dx * 1.65, dy * 1.65);
   video.addEventListener("pointerdown", (event) => {
     if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
-    event.preventDefault(); video.setPointerCapture(event.pointerId); pointer = event.pointerId;
-    startX = event.clientX; startY = event.clientY; moved = false; longPress = false;
-    const [x,y] = position(event); sendInput("move",x,y);
-    longTimer = setTimeout(() => { if (!moved) { longPress = true; sendInput("right_click",x,y); } }, 550);
+    event.preventDefault();
+    video.setPointerCapture(event.pointerId);
+    activeTouches.set(event.pointerId, {x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY});
+    if (activeTouches.size === 1) {
+      gestureMoved = false;
+      gestureStart = {x:event.clientX,y:event.clientY,time:performance.now()};
+    } else if (activeTouches.size === 2) {
+      gestureMoved = false;
+      gestureStart = {twoFinger:true,time:performance.now()};
+    }
   });
   video.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== pointer) return;
-    if (Math.hypot(event.clientX-startX,event.clientY-startY)>8) { moved = true; clearTimeout(longTimer); }
-    const [x,y] = position(event); sendInput("move",x,y);
+    const point = activeTouches.get(event.pointerId);
+    if (!point) return;
+    event.preventDefault();
+    const dx = event.clientX - point.x;
+    const dy = event.clientY - point.y;
+    if (Math.hypot(event.clientX-point.startX,event.clientY-point.startY) > 7) gestureMoved = true;
+    if (activeTouches.size === 1) sendRelative(dx,dy);
+    point.x = event.clientX; point.y = event.clientY;
   });
-  const finish = (event) => {
-    if (event.pointerId !== pointer) return;
-    clearTimeout(longTimer);
-    if (!moved && !longPress) { const [x,y] = position(event); sendInput("click",x,y); }
-    pointer = null;
+  const endTouch = (event) => {
+    if (!activeTouches.has(event.pointerId)) return;
+    event.preventDefault();
+    activeTouches.delete(event.pointerId);
+    if (activeTouches.size === 0 && gestureStart) {
+      const elapsed = performance.now() - gestureStart.time;
+      if (!gestureMoved && elapsed < 450) {
+        const now = performance.now();
+        if (gestureStart.twoFinger) sendInput("right_click");
+        else sendInput("click");
+        lastTap = now;
+      }
+      gestureStart = null;
+    }
   };
-  video.addEventListener("pointerup",finish); video.addEventListener("pointercancel",finish);
+  video.addEventListener("pointerup",endTouch);
+  video.addEventListener("pointercancel",endTouch);
+
   const toolbar = $("#top-toolbar");
   const handle = $("#toolbar-handle");
   const gamepadPanel = $("#gamepad-panel");
-  const keyboardPanel = $("#keyboard-panel");
+  const keyboardPanel = $("#keyboard-panel);
   const setToolbar = (open) => {
     toolbar.classList.toggle("hidden", !open);
     handle.setAttribute("aria-expanded", String(open));
