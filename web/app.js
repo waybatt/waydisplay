@@ -55,6 +55,8 @@ async function connect(room, token) {
     try { packet = JSON.parse(data); } catch { return; }
     try {
       if (packet.type === "offer") {
+        if (peer) peer.close();
+        video.srcObject = null;
         peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
         peer.ontrack = async (event) => {
           // Keep supported browser playout queues as short as possible.
